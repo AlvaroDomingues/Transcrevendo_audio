@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /processando/
+Disallow: /resultado/
+Sitemap: /sitemap.xml
+

@@ -1,0 +1,40 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_name: str = "Transcreve"
+    api_prefix: str = "/api/v1"
+    database_url: str = "sqlite:///./transcreve.db"
+    redis_url: str = "redis://localhost:6379/0"
+    storage_path: Path = Path("./storage")
+    frontend_url: str = "http://localhost:3000"
+    whisper_model: str = "small"
+    whisper_device: str = "cpu"
+    whisper_compute_type: str = "int8"
+    whisper_vad_filter: bool = True
+    max_file_size_mb: int = Field(500, ge=1, le=2048)
+    max_duration_minutes: int = Field(120, ge=1, le=1440)
+    transcription_retention_hours: int = Field(24, ge=1, le=168)
+    max_uploads_per_hour: int = Field(5, ge=1, le=100)
+    max_concurrent_jobs_per_ip: int = Field(2, ge=1, le=10)
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.1-flash-lite"
+    log_level: str = "INFO"
+
+    @property
+    def max_file_size_bytes(self) -> int:
+        return self.max_file_size_mb * 1024 * 1024
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
+
+
+settings = get_settings()

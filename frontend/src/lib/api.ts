@@ -1,0 +1,52 @@
+import type { CreatedJob, Job } from "./types";
+
+const API_URL = import.meta.env.VITE_API_URL ?? "/api/v1";
+
+function detailFrom(body: string): string {
+  try { return (JSON.parse(body) as { detail?: string }).detail ?? "Não foi possível concluir a operação."; }
+  catch { return "Não foi possível concluir a operação."; }
+}
+
+export function tokenFor(id: string): string | null { return sessionStorage.getItem(`transcription:${id}`); }
+export function saveToken(id: string, token: string): void { sessionStorage.setItem(`transcription:${id}`, token); }
+export function clearToken(id: string): void { sessionStorage.removeItem(`transcription:${id}`); }
+
+export function uploadTranscription(
+  file: File, language: string, onProgress: (value: number) => void,
+): Promise<CreatedJob> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData(); form.append("file", file); form.append("language", language);
+    const request = new XMLHttpRequest();
+    request.open("POST", `${API_URL}/transcriptions`);
+    request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
+    request.onerror = () => reject(new Error("Falha de conexão durante o upload."));
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) resolve(JSON.parse(request.responseText) as CreatedJob);
+      else reject(new Error(detailFrom(request.responseText)));
+    };
+    request.send(form);
+  });
+}
+
+async function authorized(id: string, path = "", init: RequestInit = {}): Promise<Response> {
+  const token = tokenFor(id);
+  if (!token) throw new Error("Esta transcrição não está disponível nesta sessão.");
+  const response = await fetch(`${API_URL}/transcriptions/${id}${path}`, {
+    ...init, headers: { "X-Transcription-Token": token, "Content-Type": "application/json", ...init.headers },
+  });
+  if (!response.ok) throw new Error(detailFrom(await response.text()));
+  return response;
+}
+
+export async function getJob(id: string): Promise<Job> { return (await authorized(id)).json() as Promise<Job>; }
+export async function removeJob(id: string): Promise<void> { await authorized(id, "", { method: "DELETE" }); clearToken(id); }
+export async function enhanceJob(id: string, actions: string[]): Promise<void> {
+  await authorized(id, "/enhance", { method: "POST", body: JSON.stringify({ actions }) });
+}
+export async function downloadJob(id: string, format: string, filename: string): Promise<void> {
+  const response = await authorized(id, `/download/${format}`);
+  const url = URL.createObjectURL(await response.blob());
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${filename}.${format}`; anchor.click();
+  URL.revokeObjectURL(url);
+}
+
