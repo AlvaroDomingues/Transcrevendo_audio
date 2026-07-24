@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -9,11 +10,15 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     app_name: str = "Transcreve"
+    environment: Literal["development", "test", "production"] = "development"
     api_prefix: str = "/api/v1"
     database_url: str = "sqlite:///./transcreve.db"
     redis_url: str = "redis://localhost:6379/0"
     storage_path: Path = Path("./storage")
     frontend_url: str = "http://localhost:3000"
+    auto_create_schema: bool = True
+    enable_api_docs: bool = True
+    trust_proxy_headers: bool = False
     whisper_model: str = "small"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"

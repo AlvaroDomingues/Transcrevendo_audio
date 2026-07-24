@@ -88,7 +88,7 @@ O upload e o resultado atravessam a interface HTTP. A seta para Gemini só exist
 | RNF-011 | Observabilidade | Logs estruturados e saúde de dependências | `configure_logging`, `health` | parcialmente implementado |
 | RNF-012 | Testabilidade | Testes automatizados de API, mídia, exportação e UI | `backend/tests`, `frontend/tests` | parcialmente implementado |
 | RNF-013 | Manutenibilidade | Contratos tipados e provider de transcrição abstrato | schemas, TypeScript, `TranscriptionProvider` | implementado |
-| RNF-014 | Evolução de schema | Versionar banco com migrations | apenas `create_all` | não identificado |
+| RNF-014 | Evolução de schema | Versionar banco com migrations | Alembic em produção; `create_all` apenas em desenvolvimento/testes | implementado |
 
 ## Glossário
 

@@ -4,7 +4,7 @@
 
 Há duas entidades SQLAlchemy em [`backend/app/models/transcription.py`](../backend/app/models/transcription.py): `TranscriptionJob` representa ciclo de vida/propriedade; `TranscriptionResult` guarda a saída. O relacionamento é um-para-zero-ou-um durante o processamento e um-para-um depois da criação do resultado. `job_id` é FK única e o relacionamento ORM usa `cascade="all, delete-orphan"`; a FK declara `ON DELETE CASCADE`.
 
-Não há migrations. `Base.metadata.create_all` cria tabelas ausentes, mas não altera schemas existentes. Em Compose, o banco é PostgreSQL; testes substituem por SQLite.
+O schema inicial é versionado por Alembic em `backend/alembic/versions`. `Base.metadata.create_all` permanece apenas para desenvolvimento e testes quando `AUTO_CREATE_SCHEMA=true`. Em produção, o Compose executa `alembic upgrade head` antes da API; o banco é PostgreSQL e os testes usam SQLite.
 
 ## Enumerações e objetos JSON
 
@@ -145,4 +145,4 @@ O token puro nunca vai ao banco; hashes não voltam no contrato público. Áudio
 - `expired` não é preservado, pois o job é deletado no mesmo commit.
 - PostgreSQL guarda JSON sem schema de banco; tipos dependem da aplicação/provider.
 - O valor do enum SQLAlchemy é dependente da criação atual e não há migration para evoluí-lo.
-- `create_all` não oferece rollback/versionamento de alterações futuras.
+- `create_all` não oferece rollback/versionamento e, por isso, fica desabilitado em produção; alterações futuras devem ser migrations Alembic revisadas.

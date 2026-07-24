@@ -1,5 +1,6 @@
 import { ChangeEvent, DragEvent, useRef, useState } from "react";
 import { FileAudio2, LockKeyhole, UploadCloud, X } from "lucide-react";
+import { publicConfig } from "../lib/publicConfig";
 
 const accept = ".mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.avi,.mkv,.webm";
 
@@ -38,7 +39,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
           <button type="button" className="primary-button" onClick={() => inputRef.current?.click()} disabled={uploading}>
             <FileAudio2 size={18} aria-hidden="true" /> Selecionar arquivo
           </button>
-          <p className="mt-4 max-w-md text-xs leading-5 text-slate-500">MP3, WAV, M4A, AAC, OGG, FLAC, MP4, MOV, AVI, MKV ou WEBM · Até 500 MB e 120 minutos</p>
+          <p className="mt-4 max-w-md text-xs leading-5 text-slate-500">MP3, WAV, M4A, AAC, OGG, FLAC, MP4, MOV, AVI, MKV ou WEBM · Até {publicConfig.maxFileSizeMb} MB e {publicConfig.maxDurationMinutes} minutos</p>
         </div>
       </div>
 
@@ -53,7 +54,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
             <option value="auto">Detectar automaticamente</option><option value="pt">Português</option><option value="en">Inglês</option><option value="es">Espanhol</option><option value="fr">Francês</option><option value="de">Alemão</option><option value="it">Italiano</option>
           </select>
         </label>
-        <div className="flex gap-3 text-sm text-slate-600"><LockKeyhole className="mt-0.5 shrink-0 text-mint" size={21} aria-hidden="true" /><p><strong className="block text-mint">Privacidade primeiro</strong>Áudio apagado após processamento. Texto expira em 24 horas.</p></div>
+        <div className="flex gap-3 text-sm text-slate-600"><LockKeyhole className="mt-0.5 shrink-0 text-mint" size={21} aria-hidden="true" /><p><strong className="block text-mint">Privacidade primeiro</strong>Áudio apagado após processamento. Texto expira em {publicConfig.retentionHours} horas.</p></div>
       </div>
       {uploading ? <div className="mt-5" aria-live="polite"><div className="mb-2 flex justify-between text-sm font-semibold"><span>Enviando arquivo…</span><span>{uploadProgress}%</span></div><div className="h-2 overflow-hidden rounded-full bg-blue-100"><div className="h-full bg-cobalt transition-all" style={{ width: `${uploadProgress}%` }} /></div></div> : null}
       {error ? <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">{error}</p> : null}
@@ -62,4 +63,3 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
     </section>
   );
 }
-

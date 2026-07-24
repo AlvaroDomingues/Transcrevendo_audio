@@ -2,7 +2,7 @@
 
 ## Inicialização FastAPI
 
-[`backend/app/main.py`](../backend/app/main.py) configura logging na importação, cria a aplicação e registra CORS, middleware de headers, handler de `RequestValidationError`, health check e router de transcrições. No `lifespan`, cria o diretório de storage e chama `Base.metadata.create_all(bind=engine)`. Não há migrations, seed ou teste de conectividade explícito nesse ciclo.
+[`backend/app/main.py`](../backend/app/main.py) configura logging na importação, cria a aplicação e registra CORS, middleware de headers, handler de `RequestValidationError`, health/readiness e router de transcrições. No `lifespan`, cria o diretório de storage e chama `Base.metadata.create_all(bind=engine)` somente quando `AUTO_CREATE_SCHEMA=true`. Produção desabilita essa opção e executa migrations Alembic antes da API.
 
 O OpenAPI fica em `/api/openapi.json` e Swagger UI em `/api/docs`. O health real é `/api/v1/health` porque usa `settings.api_prefix`.
 

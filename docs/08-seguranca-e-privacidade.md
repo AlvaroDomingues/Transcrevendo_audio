@@ -33,15 +33,14 @@
 ## 2. Limitações conhecidas
 
 - SHA-256 de IP sem segredo/salt é suscetível a enumeração do espaço IPv4; é pseudonimização, não anonimização forte.
-- `client_ip` usa `request.client.host` e ignora `X-Real-IP` configurado pelo Nginx. No Compose, a API tende a ver o endereço do proxy/container, agrupando usuários no mesmo limite.
-- Confiar diretamente em `X-Forwarded-For` também seria inseguro sem uma cadeia de proxies confiável; essa lógica não está implementada.
+- Em desenvolvimento, `client_ip` usa a conexão direta. Em produção, lê o primeiro `X-Forwarded-For` porque `TRUST_PROXY_HEADERS=true` e a API não possui porta pública; essa opção seria insegura se o backend pudesse ser alcançado diretamente.
 - `sniff_media` cai no MIME declarado pelo cliente quando `filetype` não identifica a assinatura. A validação real só acontece no worker, depois do 202.
 - Idioma aceito pela API é string livre; valores longos/inválidos podem falhar no banco ou Whisper.
-- A API não revalida `expires_at` em `owned_job`; até a tarefa de limpeza ser executada, um registro vencido continua acessível. O atraso inclui intervalo do beat e eventual backlog da fila.
+- A API revalida `expires_at` em `owned_job` e retorna 404 imediatamente após o vencimento; a remoção física continua dependendo do beat e de eventual backlog.
 - `sessionStorage` protege contra persistência longa, mas qualquer XSS na mesma origem poderia ler o token. Não há CSP no HTML do SPA; os headers Nginx não incluem CSP.
 - Dados em PostgreSQL, Redis e volumes não têm criptografia em repouso configurada no repositório.
-- HTTPS/TLS, firewall, secrets manager e autenticação da porta 8000 não estão no Compose.
-- A porta da API é publicada no host, contornando headers/limite de corpo do Nginx, embora os controles da FastAPI ainda se apliquem.
+- `compose.production.yml` inclui HTTPS/TLS e não publica a API. Firewall do host/provedor e cofre gerenciado de secrets continuam responsabilidades externas.
+- O Compose de desenvolvimento publica a API em 8000 e não deve ser usado como configuração pública.
 
 ## 3. Riscos observados
 

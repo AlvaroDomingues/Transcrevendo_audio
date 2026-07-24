@@ -71,7 +71,7 @@ O upload entra pela API e é gravado antes da publicação. A mensagem Celery co
 | Guardar segmentos em JSON | coluna `segments` | Leitura/gravação conjunta simples | Busca e edição por segmento são difíceis | explícita; justificativa é inferência |
 | Usar providers | ABC de transcrição e classe Gemini | Centraliza integrações | `provider` e `gemini` são singletons globais | explícita |
 | Usar storage local compartilhado | volume `uploads`, `LocalStorageService` | Implementação simples | Acopla API/worker ao mesmo filesystem | explícita |
-| Criar tabelas no startup | `Base.metadata.create_all` no `lifespan` | Inicialização simples | Não versiona alterações de schema | explícita |
+| Criar tabelas no startup | `Base.metadata.create_all` no `lifespan`, apenas quando `AUTO_CREATE_SCHEMA=true` | Inicialização simples em desenvolvimento/testes | Produção usa Alembic | explícita |
 | Introduzir migrations Alembic | Ausentes no repositório | Evolução controlada | Custo operacional adicional | recomendada |
 
 Não há Architecture Decision Records (ADRs); benefícios e trade-offs acima são análise técnica, não justificativas atribuídas ao autor.

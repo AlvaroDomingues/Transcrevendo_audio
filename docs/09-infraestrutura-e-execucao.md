@@ -2,6 +2,8 @@
 
 ## Serviços Docker Compose
 
+`docker-compose.yml` é voltado a desenvolvimento local e publica frontend/API. `compose.production.yml` adiciona Caddy, separa worker/beat, executa migrations, aplica limites/rotação de logs e mantém todos os serviços internos sem portas públicas.
+
 | Serviço | Imagem/build | Porta | Dependências | Volumes | Responsabilidade |
 | --- | --- | --- | --- | --- | --- |
 | `db` | `postgres:16-alpine` | interna 5432 | nenhuma | `postgres_data` | Banco principal |
@@ -14,7 +16,7 @@ Compose cria rede default implícita. Não define profiles, secrets, configs, lo
 
 ## Imagens e builds
 
-O backend instala FFmpeg/curl, dependências Python fixadas, copia apenas `app`, cria `appuser` e executa sem root. A mesma imagem serve API e worker. O cache Hugging Face só é persistido no worker.
+O backend instala FFmpeg/curl, dependências Python fixadas, copia `app` e arquivos Alembic, cria `appuser` e executa sem root. A mesma imagem serve API, worker e beat. O cache Hugging Face só é persistido no worker.
 
 O frontend executa `npm install`, TypeScript e Vite no estágio de build. `VITE_API_URL=/api/v1` é incorporada ao bundle. O runtime Nginx entrega `dist`, aplica cache de 7 dias a assets e fallback para `index.html`. `client_max_body_size 500m` é fixo.
 
@@ -22,11 +24,11 @@ O frontend executa `npm install`, TypeScript e Vite no estágio de build. `VITE_
 
 1. PostgreSQL aguarda `pg_isready` (5 s, 10 tentativas).
 2. Redis aguarda `redis-cli ping` (5 s, 10 tentativas).
-3. Backend inicia após ambos e seu lifespan cria tabelas; health usa curl a cada 10 s.
+3. Em desenvolvimento, o backend inicia após ambos e pode criar tabelas; em produção, roda `alembic upgrade head` e o health usa `/ready`.
 4. Worker inicia após health do backend.
 5. Frontend inicia após health do backend.
 
-O health do backend não verifica Redis/DB/worker/FFmpeg/Whisper; assim a cadeia de `depends_on` comprova que o processo respondeu, não que o pipeline esteja pronto. O modelo Whisper é baixado somente na primeira transcrição.
+`/health` confirma que a API responde. `/ready` verifica banco, Redis e escrita no storage, mas não carrega FFmpeg/Whisper nem prova que o worker conclui tarefas. O Compose de produção também usa um ping Celery no health do worker. O modelo Whisper é baixado somente no aquecimento ou na primeira transcrição.
 
 ## Variáveis de ambiente
 
@@ -41,18 +43,18 @@ O health do backend não verifica Redis/DB/worker/FFmpeg/Whisper; assim a cadeia
 | `WHISPER_MODEL` | `small` | configurável | modelo e health |
 | `WHISPER_DEVICE` | `cpu` | configurável | device Whisper |
 | `WHISPER_COMPUTE_TYPE` | `int8` | configurável | compute Whisper |
-| `WHISPER_VAD_FILTER` | `true` | não passa | VAD; usa default salvo se não houver env na imagem |
-| `MAX_FILE_SIZE_MB` | `500` | backend configurável | limite da API; Nginx/UI continuam 500 |
-| `MAX_DURATION_MINUTES` | `120` | backend/worker configurável | FFprobe; UI continua 120 |
-| `TRANSCRIPTION_RETENTION_HOURS` | `24` | backend/worker configurável | expiração; UI continua 24 |
-| `MAX_UPLOADS_PER_HOUR` | `5` | não passa | rate limit; usa default |
-| `MAX_CONCURRENT_JOBS_PER_IP` | `2` | não passa | consulta no banco; usa default |
+| `WHISPER_VAD_FILTER` | `true` | backend/worker | VAD |
+| `MAX_FILE_SIZE_MB` | `500` | backend e build frontend | limite da API e texto público; produção limita Nginx a no máximo 100 MB |
+| `MAX_DURATION_MINUTES` | `120` | backend/worker e build frontend | FFprobe e texto público |
+| `TRANSCRIPTION_RETENTION_HOURS` | `24` | backend/worker e build frontend | expiração e texto público |
+| `MAX_UPLOADS_PER_HOUR` | `5` | backend | rate limit |
+| `MAX_CONCURRENT_JOBS_PER_IP` | `2` | backend | consulta no banco |
 | `GEMINI_API_KEY` | vazio | backend/worker | disponibilidade/chamada |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | backend/worker | URL da API |
 | `LOG_LEVEL` | `INFO` | não passa | logging; usa default |
 | `VITE_API_URL` | `/api/v1` no código | build arg `/api/v1` | cliente HTTP |
 
-`.env.example` inclui `PUBLIC_API_URL`, mas nenhum arquivo do código a lê. Também inclui variáveis que o Compose não repassa explicitamente. O arquivo `.env` real é ignorado pelo Git e não foi usado como fonte desta documentação.
+`.env.example` documenta desenvolvimento. `.env.production.example` contém os limites conservadores e variáveis públicas de build; o arquivo real `.env.production` é ignorado pelo Git e deve ter permissão restrita no servidor.
 
 ## Execução com Docker
 
@@ -136,6 +138,6 @@ Somente 3000 e 8000 estão publicados. Banco/Redis ficam na rede default. `uploa
 
 ## Preparação para produção e pontos de falha
 
-**Não implementado:** HTTPS, gerenciamento de secrets, backup/restauração, migrations, monitoramento, alertas, autoscaling, storage distribuído, readiness integral e separação beat/worker. Pontos de falha centrais são PostgreSQL, Redis, volume compartilhado e o worker único. O Nginx não encaminha `X-Forwarded-Proto` e a API ignora `X-Real-IP`.
+**Produção implementada:** HTTPS automático com Caddy, `.env.production` fora do Git, backup/restauração documentados, migrations Alembic, readiness de banco/Redis/storage, logs rotacionados e beat/worker separados. **Ainda externo ou futuro:** cofre gerenciado de secrets, cópia remota automatizada dos backups, alertas, autoscaling e storage distribuído. PostgreSQL, Redis, volume compartilhado e worker único continuam pontos centrais de falha.
 
-Antes de produção, recomenda-se: portas internas não publicadas, reverse proxy TLS, credenciais/secrets, migrations, backup testado, métricas de fila/duração/erros, quotas de disco, worker/beat separados e política para tarefas/arquivos órfãos.
+Antes de abrir ao público, ainda é necessário preencher credenciais/domínio/contato, testar backup e restauração, configurar cópia externa, monitoramento/alertas e executar um upload real de ponta a ponta.

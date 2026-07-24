@@ -1,5 +1,6 @@
 import uuid
 from datetime import UTC, datetime, timedelta
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -23,7 +24,18 @@ redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
 
 
 def client_ip(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    direct_ip = request.client.host if request.client else "unknown"
+    if not settings.trust_proxy_headers:
+        return direct_ip
+
+    forwarded_for = request.headers.get("x-forwarded-for", "")
+    candidate = forwarded_for.split(",", maxsplit=1)[0].strip()
+    if not candidate:
+        return direct_ip
+    try:
+        return str(ip_address(candidate))
+    except ValueError:
+        return direct_ip
 
 
 def enforce_rate_limit(ip_hash: str, db: DbSession) -> None:

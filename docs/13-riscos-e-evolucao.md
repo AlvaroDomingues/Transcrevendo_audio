@@ -18,7 +18,7 @@ Não foi identificado um P0 comprovadamente explorável no escopo atual isolado.
 | P1 | Privacidade | arquivos removidos só em `finally`; sem reconciliador | Crash pode reter mídia além do declarado | Reconciliar órfãos, monitorar volume, testar quedas |
 | P1 | Consistência | resultado e completed em commits distintos; acks late | Stuck/duplicação pode terminar em failed após redelivery | Transação/idempotência e chave de execução |
 | P1 | Disponibilidade | `max_retries=0`, sem DLQ ou watchdog | Falha transitória vira perda operacional/stuck | Retry classificado, backoff, DLQ e timeout |
-| P1 | Dados | ausência de migrations, apenas `create_all` | Upgrade de schema imprevisível | Adotar Alembic antes de evolução produtiva |
+| Mitigado | Dados | migrations Alembic e `create_all` restrito a desenvolvimento/testes | Migrations futuras ainda exigem revisão e backup | Validar upgrade/rollback em staging |
 | P1 | Segurança/privacidade | expiração só no beat; `owned_job` não verifica data | Job vencido acessível na janela do scheduler | Bloquear no request e limpar assincronamente |
 | P1 | Integração IA | JSON Gemini sem validação de tipos | JSON incompatível pode quebrar persistência/UI | Schema estrito e limites de saída |
 | P2 | UX/confiabilidade | load imediato pode preceder `ai_status=processing` | UI para de consultar e permite duplicar ação | Marcar estado antes da publicação ou poll robusto |
@@ -47,12 +47,11 @@ Não foi identificado um P0 comprovadamente explorável no escopo atual isolado.
 | --- | --- | --- |
 | Estado `expired` listado como retorno | `cleanup_expired` atribui e deleta no mesmo commit | GET posterior normalmente é 404; estado não persiste |
 | “MIME por assinatura” | `sniff_media` usa MIME declarado se `filetype.guess` retorna nulo | Algumas entradas só são realmente rejeitadas no FFprobe worker |
-| Limite por IP atrás de Nginx | Nginx define `X-Real-IP`; API ignora | `request.client.host` tende a ser o proxy no Compose |
+| Limite por IP atrás de proxy | Produção confia no primeiro `X-Forwarded-For` somente com `TRUST_PROXY_HEADERS=true` | Seguro apenas enquanto a API continuar inacessível diretamente |
 | Desenvolvimento sem Docker com Vite | proxy fixa `http://backend:8000` | hostname é próprio da rede Compose, não do host comum |
-| `.env.example` oferece `PUBLIC_API_URL` | busca no código não encontra uso | frontend lê `VITE_API_URL` |
-| Compose personaliza todos os limites listados | não passa rate/concurrent/VAD/log; UI fixa valores | defaults Pydantic continuam para essas opções |
+| Limites alterados sem rebuild do frontend | valores públicos entram no bundle Vite | backend aplica o novo valor, mas o texto público só muda após rebuild |
 | “Arquivo bruto apagado após processamento” como garantia absoluta | limpeza depende de `finally` | queda abrupta pode deixar arquivo/workdir |
-| “Texto expira em 24 horas” | beat roda a cada hora e autorização não testa data | retenção lógica pode ultrapassar o timestamp até cleanup |
+| Retenção expira antes da limpeza física | autorização testa `expires_at`, beat roda a cada hora | acesso encerra no prazo; registro pode permanecer até o próximo cleanup |
 | API de download original no README | working tree adiciona `version=original|reviewed` | revisão TXT/JSON disponível; SRT/VTT revisado retorna 409 |
 | Comando Compose `run frontend npm run build` no README | imagem final é Nginx sem toolchain Node | build confiável é `docker compose build frontend` |
 

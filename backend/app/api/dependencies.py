@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, status
@@ -16,7 +17,15 @@ def owned_job(
     access_token: Annotated[str | None, Header(alias="X-Transcription-Token")] = None,
 ) -> TranscriptionJob:
     job = db.get(TranscriptionJob, job_id)
-    if not job or not access_token or not token_matches(access_token, job.access_token_hash):
+    expires_at = job.expires_at if job else None
+    if expires_at and expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=UTC)
+    if (
+        not job
+        or (expires_at is not None and expires_at <= datetime.now(UTC))
+        or not access_token
+        or not token_matches(access_token, job.access_token_hash)
+    ):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Transcrição não encontrada.")
     return job
 

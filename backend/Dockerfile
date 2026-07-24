@@ -5,6 +5,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl && 
 WORKDIR /app
 COPY requirements.txt .
 RUN pip install -r requirements.txt
+COPY alembic.ini .
+COPY alembic ./alembic
 COPY app ./app
 RUN useradd --create-home appuser \
     && mkdir -p /data/uploads /home/appuser/.cache/huggingface \

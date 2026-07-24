@@ -9,7 +9,7 @@ Aplicação web pública para transformar áudio ou vídeo em texto. Sem conta, 
 - Timestamps e download em TXT, SRT, VTT e JSON.
 - Idioma automático ou manual.
 - Original preservado; revisão, resumo, tópicos, decisões, tarefas e título via Gemini opcionais.
-- Arquivo bruto apagado após processamento; texto expira em 24 horas.
+- Arquivo bruto apagado após processamento; retenção do texto é configurável (24 horas em desenvolvimento e 12 na configuração inicial de produção).
 - Sem cadastro. Trabalho protegido por token aleatório guardado em `sessionStorage`.
 - Slots visuais prontos para publicidade, sem IDs falsos.
 
@@ -68,6 +68,12 @@ docker compose run --rm backend ruff check app tests
 docker compose exec worker celery -A app.workers.celery_app.celery_app inspect active
 docker compose down
 ```
+
+## Deploy de produção
+
+A configuração agnóstica de provedor está em [`compose.production.yml`](compose.production.yml), com Caddy/HTTPS, rede interna, migrations, health checks, limites menores, rotação de logs e serviços Celery worker/beat separados. Não use o Compose de desenvolvimento para publicar.
+
+O passo a passo completo, incluindo preflight, DNS, backup, atualização, rollback, AdSense e itens que dependem do provedor, está em [`DEPLOYMENT.md`](DEPLOYMENT.md).
 
 ## Desenvolvimento sem Docker
 
@@ -152,7 +158,7 @@ Todos endpoints do trabalho exigem `X-Transcription-Token`. Estados: `pending`, 
 - Limpeza Celery horária. Para garantia operacional, também agende `cleanup_expired` externamente.
 - CAPTCHA não incluído; adicione somente após evidência de abuso.
 
-Limite conhecido: IP vem da conexão direta. Atrás de proxy, configure rede confiável e tratamento seguro de `X-Forwarded-For`; não aceite esse header de clientes arbitrários.
+Em desenvolvimento, o IP vem da conexão direta. A configuração de produção habilita `TRUST_PROXY_HEADERS` somente porque a API não possui porta pública e recebe tráfego pela cadeia Caddy/Nginx; não habilite essa opção se clientes puderem alcançar a API diretamente.
 
 ## Testes
 
@@ -184,7 +190,7 @@ Escala simples: vários workers por fila/modelo, limite de concorrência por mem
 
 ## AdSense
 
-Slots são placeholders sem script, publisher ID ou unidade falsa. Antes de ativar:
+Slots e script ficam desativados sem publisher/slot IDs reais. Quando configurado, o build também gera `ads.txt`. Antes de ativar:
 
 - publicar domínio, contato real, conteúdo institucional final e políticas revisadas juridicamente;
 - criar conta AdSense e inserir IDs reais via configuração, nunca hardcode de exemplo;
@@ -193,17 +199,16 @@ Slots são placeholders sem script, publisher ID ou unidade falsa. Antes de ativ
 - reservar altura para evitar CLS; identificar publicidade claramente;
 - conferir políticas para conteúdo enviado por usuário e páginas com pouco conteúdo;
 - não mostrar anúncios em resultado privado se isso aumentar exposição de dados ou risco de clique acidental.
-- substituir `example.com` em Open Graph e `sitemap.xml` pelo domínio público real.
+- definir `VITE_PUBLIC_URL`; canonical, Open Graph, `robots.txt` e `sitemap.xml` são gerados/atualizados a partir desse domínio.
 
 ## Próximos passos
 
-1. Alembic para migrations antes de primeira produção.
-2. S3/GCS com criptografia e lifecycle.
-3. Retry controlado/dead-letter queue, métricas Prometheus e alertas.
-4. Split/chunk de arquivos muito longos e estimativa de espera.
-5. Diarização opcional com `pyannote.audio`, consentimento e custo medidos.
-6. Edição de segmentos, detecção de PII e criptografia em repouso.
-7. Teste de carga e fila por tamanho/modelo.
+1. S3/GCS com criptografia e lifecycle.
+2. Retry controlado/dead-letter queue, métricas Prometheus e alertas.
+3. Split/chunk de arquivos muito longos e estimativa de espera.
+4. Diarização opcional com `pyannote.audio`, consentimento e custo medidos.
+5. Edição de segmentos, detecção de PII e criptografia em repouso.
+6. Teste de carga e fila por tamanho/modelo.
 
 Conceito visual usado: [`docs/design/transcreve-concept.png`](docs/design/transcreve-concept.png).
 

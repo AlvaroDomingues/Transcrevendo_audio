@@ -1,0 +1,194 @@
+x-app-environment: &app-environment
+  ENVIRONMENT: production
+  DATABASE_URL: ${DATABASE_URL:?Defina DATABASE_URL em .env.production}
+  REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+  STORAGE_PATH: /data/uploads
+  FRONTEND_URL: https://${APP_DOMAIN:?Defina APP_DOMAIN em .env.production}
+  AUTO_CREATE_SCHEMA: "false"
+  ENABLE_API_DOCS: "false"
+  TRUST_PROXY_HEADERS: "true"
+  WHISPER_MODEL: ${WHISPER_MODEL:-base}
+  WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+  WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+  WHISPER_VAD_FILTER: ${WHISPER_VAD_FILTER:-true}
+  MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-100}
+  MAX_DURATION_MINUTES: ${MAX_DURATION_MINUTES:-30}
+  TRANSCRIPTION_RETENTION_HOURS: ${TRANSCRIPTION_RETENTION_HOURS:-12}
+  MAX_UPLOADS_PER_HOUR: ${MAX_UPLOADS_PER_HOUR:-3}
+  MAX_CONCURRENT_JOBS_PER_IP: ${MAX_CONCURRENT_JOBS_PER_IP:-1}
+  GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.1-flash-lite}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+
+x-logging: &default-logging
+  driver: local
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-transcreve}
+      POSTGRES_USER: ${POSTGRES_USER:-transcreve}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD em .env.production}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER:-transcreve} -d ${POSTGRES_DB:-transcreve}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 200
+    logging: *default-logging
+    networks: [internal]
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy noeviction
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+    mem_limit: 320m
+    pids_limit: 100
+    logging: *default-logging
+    networks: [internal]
+
+  backend:
+    image: transcreve-backend:${APP_VERSION:-local}
+    build: ./backend
+    command:
+      [
+        "sh",
+        "-c",
+        "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000",
+      ]
+    environment: *app-environment
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      db: { condition: service_healthy }
+      redis: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/api/v1/ready"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+    init: true
+    mem_limit: 512m
+    pids_limit: 256
+    logging: *default-logging
+    networks: [internal]
+
+  worker:
+    image: transcreve-backend:${APP_VERSION:-local}
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=1
+    environment: *app-environment
+    volumes:
+      - uploads:/data/uploads
+      - whisper_cache:/home/appuser/.cache/huggingface
+    depends_on:
+      backend: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "celery -A app.workers.celery_app.celery_app inspect ping -d celery@$${HOSTNAME} --timeout=5 | grep -q pong",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 10m
+    mem_limit: 4g
+    pids_limit: 512
+    logging: *default-logging
+    networks: [internal]
+
+  beat:
+    image: transcreve-backend:${APP_VERSION:-local}
+    command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
+    environment: *app-environment
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      backend: { condition: service_healthy }
+    restart: unless-stopped
+    init: true
+    mem_limit: 192m
+    pids_limit: 128
+    logging: *default-logging
+    networks: [internal]
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        NGINX_CONFIG: nginx.production.conf
+        VITE_API_URL: /api/v1
+        VITE_PUBLIC_URL: https://${APP_DOMAIN:?Defina APP_DOMAIN em .env.production}
+        VITE_SUPPORT_EMAIL: ${VITE_SUPPORT_EMAIL:?Defina VITE_SUPPORT_EMAIL em .env.production}
+        VITE_MAX_FILE_SIZE_MB: ${MAX_FILE_SIZE_MB:-100}
+        VITE_MAX_DURATION_MINUTES: ${MAX_DURATION_MINUTES:-30}
+        VITE_RETENTION_HOURS: ${TRANSCRIPTION_RETENTION_HOURS:-12}
+        VITE_ADSENSE_CLIENT: ${VITE_ADSENSE_CLIENT:-}
+        VITE_ADSENSE_HOME_SLOT: ${VITE_ADSENSE_HOME_SLOT:-}
+        VITE_ADSENSE_FOOTER_SLOT: ${VITE_ADSENSE_FOOTER_SLOT:-}
+    depends_on:
+      backend: { condition: service_healthy }
+    restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 128
+    logging: *default-logging
+    networks: [edge, internal]
+
+  caddy:
+    image: caddy:2-alpine
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?Defina APP_DOMAIN em .env.production}
+      ACME_EMAIL: ${ACME_EMAIL:?Defina ACME_EMAIL em .env.production}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend: { condition: service_healthy }
+    restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 128
+    logging: *default-logging
+    networks: [edge]
+
+volumes:
+  postgres_data:
+  redis_data:
+  uploads:
+  whisper_cache:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+  internal:
+    internal: true
