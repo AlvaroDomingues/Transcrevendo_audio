@@ -1,7 +1,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response
@@ -171,13 +171,26 @@ def enhance(job: OwnedJob, payload: EnhanceRequest) -> dict[str, str]:
 
 
 @router.get("/{job_id}/download/{format_name}")
-def download(job: OwnedJob, format_name: str) -> Response:
+def download(
+    job: OwnedJob,
+    format_name: str,
+    version: Literal["original", "reviewed"] = "original",
+) -> Response:
     if job.status != JobStatus.completed or not job.result:
         raise HTTPException(status_code=409, detail="A transcrição ainda não está pronta.")
+    if version == "reviewed" and not job.result.reviewed_text:
+        raise HTTPException(status_code=409, detail="A versão revisada ainda não está disponível.")
+    if version == "reviewed" and format_name in {"srt", "vtt"}:
+        raise HTTPException(
+            status_code=409,
+            detail="SRT e VTT usam os timestamps da transcrição original.",
+        )
     base = Path(job.original_filename).stem[:100] or "transcricao"
+    filename_base = f"{base}-revisada" if version == "reviewed" else base
     segments = job.result.segments or []
+    selected_text = job.result.reviewed_text if version == "reviewed" else job.result.raw_text
     if format_name == "txt":
-        content, media = job.result.raw_text, "text/plain; charset=utf-8"
+        content, media = selected_text or "", "text/plain; charset=utf-8"
     elif format_name == "srt":
         content, media = to_srt(segments), "application/x-subrip; charset=utf-8"
     elif format_name == "vtt":
@@ -186,10 +199,11 @@ def download(job: OwnedJob, format_name: str) -> Response:
         content, media = (
             to_json(
                 {
-                    "text": job.result.raw_text,
+                    "text": selected_text,
+                    "version": version,
                     "language": job.result.detected_language,
                     "duration": job.duration,
-                    "segments": segments,
+                    "segments": segments if version == "original" else [],
                 }
             ),
             "application/json; charset=utf-8",
@@ -199,7 +213,7 @@ def download(job: OwnedJob, format_name: str) -> Response:
     return Response(
         content=content.encode("utf-8"),
         media_type=media,
-        headers={"Content-Disposition": f'attachment; filename="{base}.{format_name}"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename_base}.{format_name}"'},
     )
 
 

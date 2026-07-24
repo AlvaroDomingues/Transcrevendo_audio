@@ -64,6 +64,7 @@ def test_download_txt_and_subtitles(client):
             TranscriptionResult(
                 job_id=job_id,
                 raw_text="Texto final.",
+                reviewed_text="Texto final revisado pela IA.",
                 detected_language="pt",
                 segments=[{"start": 0, "end": 2, "text": "Texto final."}],
             )
@@ -76,6 +77,25 @@ def test_download_txt_and_subtitles(client):
     assert txt.text == "Texto final."
     assert "00:00:00,000 --> 00:00:02,000" in srt.text
     assert vtt.text.startswith("WEBVTT")
+
+    reviewed_txt = client.get(
+        f"/api/v1/transcriptions/{job_id}/download/txt?version=reviewed",
+        headers=headers,
+    )
+    reviewed_json = client.get(
+        f"/api/v1/transcriptions/{job_id}/download/json?version=reviewed",
+        headers=headers,
+    )
+    reviewed_srt = client.get(
+        f"/api/v1/transcriptions/{job_id}/download/srt?version=reviewed",
+        headers=headers,
+    )
+    assert reviewed_txt.text == "Texto final revisado pela IA."
+    assert 'filename="audio-revisada.txt"' in reviewed_txt.headers["content-disposition"]
+    assert reviewed_json.json()["text"] == "Texto final revisado pela IA."
+    assert reviewed_json.json()["version"] == "reviewed"
+    assert reviewed_json.json()["segments"] == []
+    assert reviewed_srt.status_code == 409
 
 
 def test_rate_limit_returns_429(client, wav_bytes):

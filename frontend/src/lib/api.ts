@@ -43,10 +43,14 @@ export async function removeJob(id: string): Promise<void> { await authorized(id
 export async function enhanceJob(id: string, actions: string[]): Promise<void> {
   await authorized(id, "/enhance", { method: "POST", body: JSON.stringify({ actions }) });
 }
-export async function downloadJob(id: string, format: string, filename: string): Promise<void> {
-  const response = await authorized(id, `/download/${format}`);
+export type DownloadVersion = "original" | "reviewed";
+
+export async function downloadJob(
+  id: string, format: string, filename: string, version: DownloadVersion = "original",
+): Promise<void> {
+  const response = await authorized(id, `/download/${format}?version=${version}`);
   const url = URL.createObjectURL(await response.blob());
-  const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${filename}.${format}`; anchor.click();
+  const suffix = version === "reviewed" ? "-revisada" : "";
+  const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${filename}${suffix}.${format}`; anchor.click();
   URL.revokeObjectURL(url);
 }
-

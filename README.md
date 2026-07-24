@@ -206,3 +206,7 @@ Slots são placeholders sem script, publisher ID ou unidade falsa. Antes de ativ
 7. Teste de carga e fila por tamanho/modelo.
 
 Conceito visual usado: [`docs/design/transcreve-concept.png`](docs/design/transcreve-concept.png).
+
+## Documentação técnica
+
+A engenharia reversa da arquitetura, API, fluxos, dados, segurança, infraestrutura, testes e operação está em [`docs/README.md`](docs/README.md).

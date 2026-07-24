@@ -30,16 +30,26 @@ test("mocked upload reaches completed result", async ({ page }, testInfo) => {
       duration: 4.5, language: null, status: "completed", progress: 100, error_message: null,
       created_at: new Date().toISOString(), completed_at: new Date().toISOString(),
       expires_at: new Date(Date.now() + 86_400_000).toISOString(),
-      result: { raw_text: "Olá, este é um teste.", reviewed_text: null, summary: null, title: null,
+      result: { raw_text: "Olá, este é um teste.", reviewed_text: "Olá, este é um teste revisado.", summary: null, title: null,
         topics: null, tasks: null, decisions: null, detected_language: "pt",
         segments: [{ start: 0, end: 4.5, text: "Olá, este é um teste." }], ai_processed: false, ai_status: null },
     }) });
+  });
+  await page.route(`**/api/v1/transcriptions/${jobId}/download/txt?version=reviewed`, async route => {
+    await route.fulfill({ status: 200, contentType: "text/plain", body: "Olá, este é um teste revisado." });
   });
   await page.goto("/");
   await page.getByLabel("Selecionar arquivo de áudio ou vídeo").setInputFiles({ name: "reuniao.wav", mimeType: "audio/wav", buffer: Buffer.from("RIFF-test") });
   await page.getByRole("button", { name: "Iniciar transcrição" }).click();
   await expect(page).toHaveURL(new RegExp(`/resultado/${jobId}$`));
   await expect(page.getByText("Olá, este é um teste.")).toBeVisible();
+  await page.getByRole("tab", { name: "Revisada por IA" }).click();
+  await expect(page.getByText("Olá, este é um teste revisado.")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Baixar versão revisada" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "SRT" })).toHaveCount(0);
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "TXT" }).click();
+  expect((await downloadPromise).suggestedFilename()).toBe("reuniao-revisada.txt");
   const suffix = testInfo.project.name === "desktop" ? "desktop" : "mobile";
   await page.screenshot({ path: `C:/tmp/transcreve-result-${suffix}.png` });
 });
