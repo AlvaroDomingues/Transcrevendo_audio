@@ -6,10 +6,20 @@ import { LegalPage } from "./pages/LegalPage";
 import { ProcessingPage } from "./pages/ProcessingPage";
 import { ResultPage } from "./pages/ResultPage";
 
-const router = createBrowserRouter([{ path: "/", element: <Layout />, children: [
-  { index: true, element: <HomePage /> }, { path: "processando/:id", element: <ProcessingPage /> },
-  { path: "resultado/:id", element: <ResultPage /> },
-  { path: "guias", element: <GuidesIndexPage /> }, { path: "guias/:slug", element: <GuidePage /> },
-  { path: ":page", element: <LegalPage /> },
-]}]);
-export default function App() { return <RouterProvider router={router} />; }
+const router = createBrowserRouter([
+  {
+    path: "/",
+    element: <Layout />,
+    children: [
+      { index: true, element: <HomePage /> },
+      { path: "processando/:id", element: <ProcessingPage /> },
+      { path: "resultado/:id", element: <ResultPage /> },
+      { path: "guias", element: <GuidesIndexPage /> },
+      { path: "guias/:slug", element: <GuidePage /> },
+      { path: ":page", element: <LegalPage /> },
+    ],
+  },
+]);
+export default function App() {
+  return <RouterProvider router={router} />;
+}

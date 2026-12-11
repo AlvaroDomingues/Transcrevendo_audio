@@ -15,7 +15,8 @@ export const guides: Guide[] = [
   {
     slug: "transcrever-audio",
     title: "Como transcrever áudio para texto",
-    description: "Um fluxo prático para preparar o arquivo, revisar o resultado e exportar uma transcrição confiável.",
+    description:
+      "Um fluxo prático para preparar o arquivo, revisar o resultado e exportar uma transcrição confiável.",
     sections: [
       {
         heading: "Prepare o áudio antes do envio",
@@ -23,7 +24,11 @@ export const guides: Guide[] = [
           "A qualidade da transcrição começa na gravação. Voz próxima ao microfone, volume estável e pouco ruído ajudam mais do que converter o arquivo para um formato sofisticado. Fones com microfone costumam funcionar melhor do que um celular distante no centro da sala.",
           "Se a gravação tiver longos períodos de silêncio ou trechos que não serão usados, corte-os antes do envio. Isso reduz tempo de fila e torna a revisão mais rápida.",
         ],
-        bullets: ["Evite música de fundo e eco.", "Não aumente artificialmente um áudio já distorcido.", "Escolha o idioma quando souber; use detecção automática apenas quando necessário."],
+        bullets: [
+          "Evite música de fundo e eco.",
+          "Não aumente artificialmente um áudio já distorcido.",
+          "Escolha o idioma quando souber; use detecção automática apenas quando necessário.",
+        ],
       },
       {
         heading: "Transcreva e acompanhe o processamento",
@@ -72,7 +77,8 @@ export const guides: Guide[] = [
   {
     slug: "txt-srt-vtt",
     title: "Diferença entre TXT, SRT, VTT e JSON",
-    description: "Compare os quatro formatos de exportação e escolha o mais adequado para texto, legenda ou integração.",
+    description:
+      "Compare os quatro formatos de exportação e escolha o mais adequado para texto, legenda ou integração.",
     sections: [
       {
         heading: "TXT: simples e universal",
@@ -128,7 +134,8 @@ export const guides: Guide[] = [
   {
     slug: "limites-reconhecimento-voz",
     title: "Limitações do reconhecimento de voz",
-    description: "Saiba onde a transcrição automática costuma falhar e quando a revisão humana é indispensável.",
+    description:
+      "Saiba onde a transcrição automática costuma falhar e quando a revisão humana é indispensável.",
     sections: [
       {
         heading: "O modelo não entende como uma pessoa",
@@ -156,7 +163,8 @@ export const guides: Guide[] = [
   {
     slug: "formatos-suportados",
     title: "Formatos de áudio e vídeo suportados",
-    description: "Veja os contêineres aceitos, por que extensão não garante validade e como preparar arquivos menores.",
+    description:
+      "Veja os contêineres aceitos, por que extensão não garante validade e como preparar arquivos menores.",
     sections: [
       {
         heading: "Áudio e vídeo aceitos",

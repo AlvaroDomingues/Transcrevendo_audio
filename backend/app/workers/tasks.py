@@ -73,7 +73,7 @@ def transcribe_job(self, job_id: str) -> None:
                 db.commit()
         finally:
             storage.delete_workdir(workdir)
-    except (MediaValidationError, Exception) as exc:
+    except Exception as exc:
         logger.exception("transcription_failed", job_id=job_id, error_type=type(exc).__name__)
         with SessionLocal() as db:
             current = db.get(TranscriptionJob, job_id)
