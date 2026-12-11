@@ -18,3 +18,5 @@ frontend/playwright-report/
 *.log
 *.db
 .DS_Store
+samples/
+backend/.venv/
