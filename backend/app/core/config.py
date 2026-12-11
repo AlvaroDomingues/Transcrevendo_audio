@@ -23,6 +23,12 @@ class Settings(BaseSettings):
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_vad_filter: bool = True
+    whisper_beam_size: int = Field(5, ge=1, le=10)
+    whisper_batch_size: int = 0
+    whisper_condition_on_previous_text: bool = True
+    whisper_cpu_threads: int = 0
+    whisper_preload: bool = True
+    audio_loudnorm: bool = True
     max_file_size_mb: int = Field(500, ge=1, le=2048)
     max_duration_minutes: int = Field(120, ge=1, le=1440)
     transcription_retention_hours: int = Field(24, ge=1, le=168)

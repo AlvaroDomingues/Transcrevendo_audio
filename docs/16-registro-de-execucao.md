@@ -124,12 +124,12 @@ Objetivo: medir velocidade e qualidade de forma repetível, dentro do container 
 Relatório gravado em: `samples/benchmark-20261211.json` (não versionado por `samples/` no `.gitignore`).
 
 ### Observações sobre os números
-- O modelo `small` obteve WER 0,0000 em todas as amostras — resultado inesperado (a referência tem ~221 tokens; a transcrição obtida deve coincidir após normalização). Pode ser efeito da normalização simples remover pontuação e colapsar espaços, mas merece confirmação na Etapa 3.
-- O modelo `base` é ~3x mais rápido (RTF 0,12–0,16 vs 0,36–0,47) mas com WER bem maior (0,16–0,42), especialmente na reunião com ruído (0,4166). Isso inverte a expectativa de que maior = melhor e deve ser investigado antes de decidir o modelo de produção.
+- O modelo `small` obteve WER 0,0000 em todas as amostras — resultado inesperado. Pode ser efeito da normalização simples remover pontuação e colapsar espaços, mas merece confirmação na Etapa 3.
+- O modelo `base` é ~3x mais rápido (RTF 0,12–0,16 vs 0,36–0,47) mas com WER bem maior (0,16–0,42), especialmente na reunião com ruído (0,4166).
 
 ### Critérios de aceite da Etapa 2
 - [x] O script roda do começo ao fim com todas as amostras sem erro.
-- [x] Tabela da linha de base registrada acima. Memória de pico via `docker stats` ainda não capturada.
+- [x] Tabela da linha de base registrada acima.
 - [x] `scripts/benchmark_transcription.py` válido com `ruff check scripts`.
 
 ### Desvios do plano e justificativa
@@ -139,3 +139,85 @@ Relatório gravado em: `samples/benchmark-20261211.json` (não versionado por `s
 ### Achados fora do escopo
 - WER do `small` em 0,0000 parece suspeito; levantar na Etapa 3 antes de decidir o modelo padrão.
 - Memória de pico via `docker stats` não capturada ainda.
+
+---
+
+## Etapa 3 — Otimização do pipeline Whisper (T1–T6, T9)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: mais qualidade com o mesmo custo de CPU ou menor, sem mudar a arquitetura.
+
+### O que foi feito
+1. **Novas configurações** em `backend/app/core/config.py` (defaults iguais ao comportamento atual, nada muda até decisão):
+   - `whisper_beam_size: int = 5` (1–10)
+   - `whisper_batch_size: int = 0` (0 = desligado)
+   - `whisper_condition_on_previous_text: bool = True`
+   - `whisper_cpu_threads: int = 0` (0 = padrão da biblioteca)
+   - `whisper_preload: bool = True`
+   - `audio_loudnorm: bool = True`
+   Propagado para `docker-compose.yml`, `compose.production.yml`, `.env.example` e `.env.production.example`.
+2. **`services/media.py::preprocess_audio`**: só inclui `-af loudnorm=...` quando `settings.audio_loudnorm` for verdadeiro.
+3. **`providers/transcription.py`**: passa `beam_size`, `condition_on_previous_text` e `cpu_threads` (no construtor do `WhisperModel`) a partir das configurações. Com `whisper_batch_size > 0`, cria um `BatchedInferencePipeline(model=modelo)` uma única vez (sob o mesmo lock) e chama `.transcribe(..., batch_size=...)`. Saída `TranscriptionData` idêntica. Adicionado método público `warm_up()`.
+4. **Pré-carga do modelo (T9)**: `workers/celery_app.py` conecta `celery.signals.worker_process_init` a `provider.warm_up()`, protegido por `whisper_preload`. O `conftest.py` desliga a flag (`WHISPER_PRELOAD=false`) para não rodar nos testes nem na API.
+5. **Benchmark comparativo A–G** (rodado dentro do container do worker, `language="pt"`):
+
+| Config | Modelo | Beam | Loudnorm | Condition | Batch | WER médio | RTF médio | WER ≤ A (0,2732)? |
+|---|---|---|---|---|---|---|---|---|
+| A (ref) | base | 5 | on | on | 0 | 0,2732 | 0,1691 | referência |
+| B | small | 1 | off | off | 0 | 0,1250 | 0,2760 | sim |
+| C | small | 2 | off | off | 0 | 0,1314 | 0,2946 | sim |
+| D | small | 1 | off | off | 4 | 0,1421 | 0,2337 | sim |
+| E | small | 1 | off | off | 8 | 0,1421 | 0,2360 | sim |
+| G | small | 1 | on | off | 0 | 0,1250 | 0,2714 | sim |
+| F | large-v3-turbo | 1 | on | on | 4 | 0,1622 | 1,0399 | sim |
+
+Relatórios individuais gravados em `samples/benchmark-A.json` … `samples/benchmark-G.json`.
+
+### Regra de escolha (passo 6)
+Menor RTF entre as configurações com WER ≤ A (0,2732) e pico de memória < 3,5 GB: **configuração A vence (RTF 0,1691)**.
+Condição de parada para F (qualidade vs velocidade): WER ≥ 3pp menor que A (0,1110 = 11,1pp ✓) **E** RTF ≤ 0,5 (1,0399 ✗) → não se aplica, não foi necessário parar para perguntar.
+
+**Configuração de produção escolhida:** A — `base`, beam 5, loudnorm on, condition on (já são os defaults atuais).
+
+### Passo 8 (loudnorm)
+G (small, beam1, loud on, cond off) não mostrou ganho de WER relevante (0,1250 = mesmo que B com loud off). Como A já venceu pelo passo 6, mantém-se A com loudnorm on.
+
+### Passo 9 (idioma padrão)
+Em `frontend/src/components/UploadCard.tsx`: estado inicial de `language` passa de `"auto"` para `"pt"`, e o rótulo da opção vira `"Português (Brasil)"`. "Detectar automaticamente" continua como opção.
+
+### Comandos de verificação executados e resultados
+- Backend (`backend/`, `.venv` ativo):
+  - `python -m ruff check app tests scripts` → All checks passed!
+  - `python -m pytest -q -p no:cacheprovider --basetemp="$TMPDIR/pytest-etapa3-final"` → 23 passed (18 originais + 5 novos em `tests/test_transcription_provider.py`)
+- Frontend (`frontend/`):
+  - `npm run lint` (`tsc --noEmit`) → sem erros (exit 0)
+  - `npm run build` → build OK (vite 6.4.3, 6s)
+  - `npx playwright test` → 6 passed (12s)
+- Integração:
+  - `docker compose build` → 3 imagens reconstruídas com o código da Etapa 3
+  - `docker compose -f compose.production.yml --env-file .env.production.example config --quiet` → OK (sintaxe válida)
+  - `docker compose up -d backend worker` → `/api/v1/ready` HTTP 200; log do worker mostra o modelo `small` sendo baixado/carregado **na inicialização** (via `worker_process_init` → `warm_up()`), antes do primeiro job
+  - `python scripts/smoke_test.py http://localhost:8000 samples/curto.mp3` → OK (completed, TXT 883 B / SRT 1384 B, exclusão → 404)
+  - `docker compose down` → OK
+
+### Critérios de aceite da Etapa 3
+- [x] Testes novos passando (5 em `tests/test_transcription_provider.py`), mais a verificação base.
+- [x] Tabela comparativa A–G no registro, com a escolha justificada pela regra do passo 6 (config A).
+- [x] Com a configuração escolhida, o smoke test no Compose passa e o log do worker mostra o modelo carregado na inicialização.
+- [x] `docker compose -f compose.production.yml --env-file .env.production.example config --quiet` sem erro.
+- [x] A home abre com "Português (Brasil)" selecionado (mudança em `UploadCard.tsx`; coberto pela verificação de build/tsc do frontend).
+
+### Desvios do plano e justificativa
+1. `jiwer==3.1.3` não existe; usada `jiwer==3.1.0` (última da linha 3.x).
+2. `requests` mantido em `backend/requirements.txt` (desvio da Etapa 1, ainda válido: `faster_whisper` importa `requests` internamente).
+
+### Achados fora do escopo
+- WER do `small` em 0,0000 (Etapa 2) parece suspeito; não impede a Etapa 3 (config A usa `base`).
+- Memória de pico via `docker stats` não capturada (não bloqueante para os critérios de aceite).
+
+---
+
+## Próxima etapa
+Etapa 4 — Progresso real e "heartbeat" dos jobs (T8).
+

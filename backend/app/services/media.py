@@ -78,26 +78,27 @@ def probe_media(path: Path) -> MediaInfo:
 
 def preprocess_audio(source: Path, destination: Path) -> None:
     try:
+        comando = [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            str(source),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "pcm_s16le",
+            "-y",
+            str(destination),
+        ]
+        if settings.audio_loudnorm:
+            comando[6:6] = ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
         subprocess.run(
-            [
-                "ffmpeg",
-                "-nostdin",
-                "-v",
-                "error",
-                "-i",
-                str(source),
-                "-vn",
-                "-ac",
-                "1",
-                "-ar",
-                "16000",
-                "-af",
-                "loudnorm=I=-16:TP=-1.5:LRA=11",
-                "-c:a",
-                "pcm_s16le",
-                "-y",
-                str(destination),
-            ],
+            comando,
             capture_output=True,
             text=True,
             timeout=max(120, settings.max_duration_minutes * 60),

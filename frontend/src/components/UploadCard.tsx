@@ -14,7 +14,7 @@ interface Props {
 export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [language, setLanguage] = useState("auto");
+  const [language, setLanguage] = useState("pt");
   const [dragging, setDragging] = useState(false);
   const choose = (selected?: File) => {
     if (selected) setFile(selected);
@@ -111,7 +111,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
             className="mt-2 min-h-11 w-full rounded-lg border border-line bg-white px-3 text-sm"
           >
             <option value="auto">Detectar automaticamente</option>
-            <option value="pt">Português</option>
+            <option value="pt">Português (Brasil)</option>
             <option value="en">Inglês</option>
             <option value="es">Espanhol</option>
             <option value="fr">Francês</option>

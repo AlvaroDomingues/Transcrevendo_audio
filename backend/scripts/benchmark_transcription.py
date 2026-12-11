@@ -60,12 +60,16 @@ def agora_iso() -> str:
     return dt.datetime.now(dt.UTC).isoformat()
 
 
-def carregar_modelo(modelo: str, device: str, compute_type: str, cache: dict):
-    chave = (modelo, device, compute_type)
+def carregar_modelo(modelo: str, device: str, compute_type: str, cache: dict,
+                    cpu_threads: int = 0):
+    chave = (modelo, device, compute_type, cpu_threads)
     if chave in cache:
         return cache[chave], None
     t0 = time.perf_counter()
-    model = WhisperModel(modelo, device=device, compute_type=compute_type)
+    kwargs: dict = {}
+    if cpu_threads and cpu_threads > 0:
+        kwargs["cpu_threads"] = cpu_threads
+    model = WhisperModel(modelo, device=device, compute_type=compute_type, **kwargs)
     t_carga = time.perf_counter() - t0
     cache[chave] = model
     return model, t_carga
@@ -129,7 +133,18 @@ def main() -> int:
     parser.add_argument(
         "--condition", choices=["on", "off"], default="on", help="condition_on_previous_text."
     )
-    parser.add_argument("--batch-size", type=int, default=1, help="Tamanho do lote (1 = pipeline padrão).")
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=0,
+        help="Tamanho do lote (0 = desligado; > 0 usa BatchedInferencePipeline).",
+    )
+    parser.add_argument(
+        "--cpu-threads",
+        type=int,
+        default=0,
+        help="Número de threads de CPU (0 = padrão da biblioteca).",
+    )
     parser.add_argument("--device", default="cpu", help="dispositivo (cpu/cuda).")
     parser.add_argument("--compute-type", default="int8", help="compute_type (int8/float16...).")
     parser.add_argument(
@@ -188,7 +203,7 @@ def main() -> int:
                 "batch_size": args.batch_size,
             }
             model, t_carga = carregar_modelo(
-                modelo, args.device, args.compute_type, modelos_cache
+                modelo, args.device, args.compute_type, modelos_cache, args.cpu_threads
             )
 
             for arquivo_audio, arquivo_referencia in amostras:
