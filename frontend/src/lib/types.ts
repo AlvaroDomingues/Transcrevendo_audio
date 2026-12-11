@@ -37,6 +37,7 @@ export interface Job {
   status: JobStatus;
   progress: number;
   error_message: string | null;
+  processed_seconds: number | null;
   created_at: string;
   completed_at: string | null;
   expires_at: string;

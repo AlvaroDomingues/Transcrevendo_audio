@@ -1,4 +1,5 @@
 import tempfile
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -30,12 +31,15 @@ def update_job(job_id: str, status: JobStatus, progress: int) -> TranscriptionJo
 @celery_app.task(name="app.workers.tasks.transcribe_job", bind=True, autoretry_for=(), max_retries=0)
 def transcribe_job(self, job_id: str) -> None:
     source: Path | None = None
+    last_write: float | None = None
+    last_progress: int | None = None
     try:
         job = update_job(job_id, JobStatus.validating, 10)
         if not job:
             return
         source = storage.path_for(job.stored_filename)
         info = probe_media(source)
+        duration = info.duration
         with SessionLocal() as db:
             current = db.get(TranscriptionJob, job_id)
             if not current:
@@ -50,7 +54,25 @@ def transcribe_job(self, job_id: str) -> None:
         try:
             preprocess_audio(source, audio_path)
             update_job(job_id, JobStatus.transcribing, 45)
-            data = provider.transcribe(audio_path, job.language)
+
+            def on_progress(end_seconds: float) -> None:
+                nonlocal last_write, last_progress
+                pct = int(45 + 44 * min(1.0, end_seconds / duration))
+                now = time.monotonic()
+                if (
+                    last_progress is None
+                    or pct - last_progress >= 2
+                    or (last_write is not None and now - last_write >= 3.0)
+                ):
+                    with SessionLocal() as db:
+                        current = db.get(TranscriptionJob, job_id)
+                        if current:
+                            current.progress = pct
+                            db.commit()
+                            last_progress = pct
+                            last_write = now
+
+            data = provider.transcribe(audio_path, job.language, on_progress=on_progress)
             with SessionLocal() as db:
                 current = db.get(TranscriptionJob, job_id)
                 if not current:

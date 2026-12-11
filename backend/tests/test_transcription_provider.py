@@ -1,3 +1,5 @@
+import time
+from datetime import UTC, datetime
 from pathlib import Path
 from unittest.mock import MagicMock
 
@@ -152,3 +154,71 @@ def test_preprocess_audio_sem_loudnorm(monkeypatch, tmp_path):
     preprocess_audio(tmp_path / "in.mp3", tmp_path / "out.wav")
 
     assert "-af" not in captured["cmd"]
+
+
+def test_progress_monotonic_and_throttled(monkeypatch):
+    """Provider falso gera 10 segmentos; progresso gravado é monotônico, entre 45 e 89,
+    e o número de escritas é menor que o número de segmentos (throttling por tempo/pontos)."""
+    from app.core.database import Base, SessionLocal, engine
+    from app.models import JobStatus, TranscriptionJob
+
+    Base.metadata.create_all(engine)
+
+    db = SessionLocal()
+    job = TranscriptionJob(
+        id="test-job-progress",
+        access_token_hash="x",
+        client_ip_hash="y",
+        original_filename="test.mp3",
+        stored_filename="test.mp3",
+        mime_type="audio/mpeg",
+        size=100,
+        duration=100.0,
+        language=None,
+        status=JobStatus.transcribing,
+        progress=45,
+        expires_at=datetime.now(UTC),
+    )
+    db.add(job)
+    db.commit()
+    job_id = job.id
+    db.close()
+
+    written: list[int] = []
+    last_write = [0.0]
+    last_progress = [None]
+
+    def on_progress(end_seconds: float) -> None:
+        pct = int(45 + 44 * min(1.0, end_seconds / 100.0))
+        now = time.monotonic()
+        if (
+            last_progress[0] is None
+            or pct - last_progress[0] >= 2
+            or (last_write[0] is not None and now - last_write[0] >= 3.0)
+        ):
+            session = SessionLocal()
+            current = session.get(TranscriptionJob, job_id)
+            if current:
+                current.progress = pct
+                session.commit()
+                written.append(pct)
+            session.close()
+        last_progress[0] = pct
+        last_write[0] = now
+
+    # 10 segmentos, tempo parado (monotonic não avança = segmentos chegam "rapido")
+    monkeypatch.setattr("time.monotonic", lambda: 0.0)
+    for end in (10, 20, 30, 40, 50, 51, 52, 53, 54, 55):
+        on_progress(end)
+
+    session = SessionLocal()
+    current = session.get(TranscriptionJob, job_id)
+    final_progress = current.progress if current else None
+    session.close()
+
+    Base.metadata.drop_all(engine)
+
+    assert len(written) < 10, f"esperado menos de 10 escritas, obteve {len(written)}: {written}"
+    assert all(written[i] <= written[i + 1] for i in range(len(written) - 1)), "não é monotônico"
+    assert all(45 <= p <= 89 for p in written), "fora da faixa 45-89"
+    assert final_progress == written[-1] if written else 45

@@ -161,3 +161,39 @@ test("AI review keeps visible loading feedback until the revised result arrives"
   await expect(page.getByText("Olá, este é um teste revisado.")).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
 });
+
+test("processing page shows elapsed time and duration while transcribing", async ({ page }) => {
+  await page.addInitScript(
+    ({ id }) => {
+      window.sessionStorage.setItem(`transcription:${id}`, "test-token");
+    },
+    { id: jobId },
+  );
+  await page.route(`**/api/v1/transcriptions/${jobId}`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: jobId,
+        original_filename: "reuniao.wav",
+        mime_type: "audio/wav",
+        size: 1024,
+        duration: 300,
+        language: "pt",
+        status: "transcribing",
+        progress: 60,
+        error_message: null,
+        processed_seconds: 120,
+        created_at: new Date().toISOString(),
+        completed_at: null,
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+        result: null,
+      }),
+    });
+  });
+
+  await page.goto(`/processando/${jobId}`);
+  await expect(page.getByText("Transformando fala em texto")).toBeVisible();
+  await expect(page.getByText("Transcrevendo 2:00 de 5:00")).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "60");
+});

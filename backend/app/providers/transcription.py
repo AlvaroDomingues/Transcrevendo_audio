@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
@@ -15,7 +16,12 @@ class TranscriptionData:
 
 class TranscriptionProvider(ABC):
     @abstractmethod
-    def transcribe(self, audio_path: Path, language: str | None = None) -> TranscriptionData: ...
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str | None = None,
+        on_progress: Callable[[float], None] | None = None,
+    ) -> TranscriptionData: ...
 
 
 class FasterWhisperProvider(TranscriptionProvider):
@@ -50,7 +56,12 @@ class FasterWhisperProvider(TranscriptionProvider):
                         )
         return self.__class__._model
 
-    def transcribe(self, audio_path: Path, language: str | None = None) -> TranscriptionData:
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str | None = None,
+        on_progress: Callable[[float], None] | None = None,
+    ) -> TranscriptionData:
         modelo = self._get_model()
         beam_size = settings.whisper_beam_size
         condition = settings.whisper_condition_on_previous_text
@@ -77,11 +88,19 @@ class FasterWhisperProvider(TranscriptionProvider):
                 beam_size=beam_size,
                 condition_on_previous_text=condition,
             )
-        segments = [
-            {"start": round(segment.start, 3), "end": round(segment.end, 3), "text": segment.text.strip()}
-            for segment in segments_iter
-            if segment.text.strip()
-        ]
+        segments = []
+        for segment in segments_iter:
+            if not segment.text.strip():
+                continue
+            if on_progress is not None:
+                on_progress(segment.end)
+            segments.append(
+                {
+                    "start": round(segment.start, 3),
+                    "end": round(segment.end, 3),
+                    "text": segment.text.strip(),
+                }
+            )
         return TranscriptionData(
             text=" ".join(str(segment["text"]) for segment in segments),
             language=info.language,

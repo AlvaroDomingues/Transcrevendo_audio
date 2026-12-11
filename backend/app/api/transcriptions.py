@@ -72,6 +72,17 @@ def enforce_rate_limit(ip_hash: str, db: DbSession) -> None:
         raise HTTPException(status_code=429, detail="Aguarde a conclusão dos trabalhos em andamento.")
 
 
+def _processed_seconds(job: TranscriptionJob) -> float | None:
+    """Tempo de áudio já processado, estimado a partir do progresso (faixa 45→89 da transcrição)."""
+    if job.status != JobStatus.transcribing or job.duration is None or job.duration <= 0:
+        return None
+    if job.progress <= 45:
+        return 0.0
+    if job.progress >= 89:
+        return round(job.duration, 1)
+    return round((job.progress - 45) / 44 * job.duration, 1)
+
+
 def serialize_job(job: TranscriptionJob) -> JobOut:
     result = None
     if job.result:
@@ -98,6 +109,7 @@ def serialize_job(job: TranscriptionJob) -> JobOut:
         status=job.status,
         progress=job.progress,
         error_message=job.error_message,
+        processed_seconds=_processed_seconds(job),
         created_at=job.created_at,
         completed_at=job.completed_at,
         expires_at=job.expires_at,

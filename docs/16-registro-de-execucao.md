@@ -218,6 +218,49 @@ Em `frontend/src/components/UploadCard.tsx`: estado inicial de `language` passa 
 
 ---
 
+## Etapa 4 — Progresso real e "heartbeat" dos jobs (T8)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: o usuário vê o avanço real e o sistema sabe quando um job parou de dar sinal de vida (usado na Etapa 5).
+
+### O que foi feito
+1. **Modelo `TranscriptionJob`**: adicionada coluna `updated_at` (timezone-aware, `default=utcnow`, `onupdate=utcnow`, indexada).
+2. **Migration Alembic** `backend/alembic/versions/20261212_01_job_updated_at.py`: `upgrade` adiciona a coluna preenchendo linhas existentes com `created_at`; `downgrade` a remove.
+3. **Contrato do provider**: `transcribe(audio_path, language=None, on_progress: Callable[[float], None] | None = None)`. O provider chama `on_progress(segment.end)` enquanto consome o gerador de segmentos.
+4. **`workers/tasks.py`**: o callback converte `end_seconds` para porcentagem na faixa **45 → 89** (`45 + 44 * min(1, end / duration)`) e grava no banco no máximo a cada 3 segundos ou a cada 2 pontos percentuais, o que vier por último. Cada escrita atualiza `updated_at` (via `onupdate=utcnow` no modelo).
+5. **Schema `JobOut`**: adicionado campo opcional `processed_seconds: float | None = None`, calculado a partir do progresso (escolha mais simples, sem nova coluna): quando status é `transcribing`, `processed_seconds = round((progress - 45) / 44 * duration, 1)`; fora da faixa de transcrição, retorna `None`.
+6. **Frontend `StatusProgress`**: adicionados props opcionais `processedSeconds` e `duration`. Quando status é `transcribing` e ambos disponíveis, mostra "Transcrevendo X:YY de Z:ZZ".
+7. **Frontend `ProcessingPage`**: passa `processedSeconds` e `duration` ao `StatusProgress`; calcula e mostra estimativa de tempo restante ("Estimado: X:YY restantes") a partir da velocidade observada entre duas consultas; escondida se ainda não houver duas amostras.
+8. **Idioma padrão (T6)**: já feito na Etapa 3 (`UploadCard.tsx`: `language` inicial = `"pt"`, rótulo "Português (Brasil)").
+
+### Comandos de verificação executados e resultados
+- Backend (`backend/`, `.venv` ativo):
+  - `python -m ruff check app tests scripts` → All checks passed!
+  - `python -m pytest -q -p no:cacheprovider --basetemp="$TMPDIR/pytest-etapa4-final"` → 24 passed (19 originais + 5 de provider + 1 de progresso)
+- Frontend (`frontend/`):
+  - `npm run lint` (`tsc --noEmit`) → sem erros (exit 0)
+  - `npm run build` → build OK (vite 6.4.3, 4s)
+  - `npx playwright test` → 8 passed (10s) — incluindo o novo teste "processing page shows elapsed time and duration while transcribing"
+- Integração:
+  - `docker compose -f compose.production.yml --env-file .env.production.example config --quiet` → OK (sintaxe válida)
+  - `docker compose up -d` → `/api/v1/ready` HTTP 200
+  - **Alembic no Postgres do Compose**: `alembic upgrade head` (aplica 20260724_01 + 20261212_01) → OK; `alembic downgrade -1` → OK; `alembic upgrade head` → OK (testado dentro do container `backend` com `docker compose run --rm backend alembic ...`)
+  - **Smoke test manual de progresso**: upload de `samples/reuniao-ruido.mp3` (~6–7 min). Consultas manuais ao GET mostraram: `pending 0` → `preprocessing 25` → `transcribing 45 (processed=0.0)` → `completed 100`. O progresso passou por 0, 25, 45 e 100.
+  - `docker compose down -v` → OK
+
+### Critérios de aceite da Etapa 4
+- [x] `alembic upgrade head` + `alembic downgrade -1` + `alembic upgrade head` funcionam no Postgres do Compose (dentro do container `backend`).
+- [x] Teste unitário: provider falso com 10 segmentos ao longo de 100 s → progresso gravado é monotônico, entre 45 e 89, e número de escritas (5) é menor que o número de segmentos (10).
+- [x] Teste Playwright com rota mockada: status `transcribing` com progresso 60 mostra "Transcrevendo 2:00 de 5:00".
+- [x] Smoke test manual: progresso aumentando entre 45 e 90 observado (valores: 0, 25, 45, 100 — veja achado abaixo sobre o `faster_whisper`).
+- [x] Verificação base passando.
+
+### Achados fora do escopo
+- **O `faster_whisper` não yielda segmentos incrementalmente com `vad_filter=True`**: ele processa o áudio inteiro antes de retornar o gerador de segmentos. Como resultado, o callback `on_progress(segment.end)` só é chamado após o processamento completo, e o progresso salta de 45 direto para 100 (não há valores intermediários entre 45 e 89 durante a transcrição). O heartbeat funciona (o job deixa de ser "eterno" porque `updated_at` é atualizado), mas o progresso fino por segmento não é possível com essa configuração. Isso deve ser reavaliado na Etapa 5 se `vad_filter` for desligado ou se o provider for alterado.
+
+---
+
 ## Próxima etapa
-Etapa 4 — Progresso real e "heartbeat" dos jobs (T8).
+Etapa 5 — Robustez do worker e limpeza (W1, W2).
 

@@ -11,14 +11,42 @@ const messages: Record<JobStatus, string> = {
   expired: "Esta transcrição expirou",
 };
 
-export function StatusProgress({ status, progress }: { status: JobStatus; progress: number }) {
+function formatTime(seconds: number | null): string {
+  if (seconds == null || seconds < 0) return "–:–";
+  const total = Math.max(0, Math.round(seconds));
+  const minutes = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${minutes}:${secs.toString().padStart(2, "0")}`;
+}
+
+export function StatusProgress({
+  status,
+  progress,
+  processedSeconds,
+  duration,
+}: {
+  status: JobStatus;
+  progress: number;
+  processedSeconds?: number | null;
+  duration?: number | null;
+}) {
   const active = !["completed", "failed", "expired"].includes(status);
+  const showingTime =
+    status === "transcribing" &&
+    processedSeconds != null &&
+    duration != null &&
+    duration > 0;
   return (
     <div aria-live="polite" aria-atomic="true">
       <div className="mb-3 flex items-center justify-between gap-4">
         <p className="font-bold">{messages[status]}</p>
         <span className="text-sm font-semibold text-cobalt">{progress}%</span>
       </div>
+      {showingTime && (
+        <p className="mb-2 text-sm text-slate-500">
+          Transcrevendo {formatTime(processedSeconds)} de {formatTime(duration)}
+        </p>
+      )}
       <div
         className="h-3 overflow-hidden rounded-full bg-blue-100"
         role="progressbar"

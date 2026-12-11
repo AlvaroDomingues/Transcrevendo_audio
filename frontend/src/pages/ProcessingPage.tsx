@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FileAudio2, Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { StatusProgress } from "../components/StatusProgress";
@@ -10,6 +10,8 @@ export function ProcessingPage() {
   const navigate = useNavigate();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [timeLeft, setTimeLeft] = useState<string | null>(null);
+  const previous = useRef<{ processedSeconds: number; timestamp: number } | null>(null);
   const poll = useCallback(async () => {
     try {
       const next = await getJob(id);
@@ -17,6 +19,27 @@ export function ProcessingPage() {
       if (next.status === "completed") {
         navigate(`/resultado/${id}`, { replace: true });
         return false;
+      }
+      if (
+        next.status === "transcribing" &&
+        next.processed_seconds != null &&
+        next.duration
+      ) {
+        const now = Date.now();
+        if (previous.current) {
+          const deltaProcessed = next.processed_seconds - previous.current.processedSeconds;
+          const deltaTime = (now - previous.current.timestamp) / 1000;
+          if (deltaProcessed > 0 && deltaTime > 0) {
+            const speed = deltaProcessed / deltaTime;
+            const remaining = (next.duration - next.processed_seconds) / speed;
+            if (remaining > 0) {
+              const minutes = Math.floor(remaining / 60);
+              const secs = Math.round(remaining % 60);
+              setTimeLeft(`${minutes}:${secs.toString().padStart(2, "0")} restantes`);
+            }
+          }
+        }
+        previous.current = { processedSeconds: next.processed_seconds, timestamp: now };
       }
       return !["failed", "expired"].includes(next.status);
     } catch (cause) {
@@ -59,7 +82,15 @@ export function ProcessingPage() {
         </div>
         {job ? (
           <>
-            <StatusProgress status={job.status} progress={job.progress} />
+            <StatusProgress
+              status={job.status}
+              progress={job.progress}
+              processedSeconds={job.processed_seconds ?? null}
+              duration={job.duration ?? null}
+            />
+            {timeLeft && (
+              <p className="mb-2 text-sm text-slate-500">Estimado: {timeLeft}</p>
+            )}
             {job.status === "failed" ? (
               <p role="alert" className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700">
                 {job.error_message ?? "O processamento falhou."}
