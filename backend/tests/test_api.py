@@ -121,3 +121,32 @@ def test_queue_failure_removes_job_and_returns_503(client, wav_bytes):
         )
     assert response.status_code == 503
     assert response.json()["detail"] == "Fila de processamento indisponível. Tente novamente em instantes."
+
+
+def test_enhance_returns_409_when_ai_already_queued(client, wav_bytes):
+    """(d) segunda chamada com ai_status='queued' → 409."""
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models import JobStatus, TranscriptionJob, TranscriptionResult
+
+    settings.gemini_api_key = "test-key"
+    created = create_job(client, wav_bytes)
+    with SessionLocal() as db:
+        job = db.get(TranscriptionJob, created["id"])
+        job.status = JobStatus.completed
+        db.add(
+            TranscriptionResult(
+                job_id=job.id,
+                raw_text="texto de teste.",
+                ai_status="queued",
+            )
+        )
+        db.commit()
+    headers = {"X-Transcription-Token": created["access_token"]}
+    with patch("app.api.transcriptions.enhance_result.delay"):
+        response = client.post(
+            f"/api/v1/transcriptions/{created['id']}/enhance",
+            headers=headers,
+            json={"actions": ["review"]},
+        )
+    assert response.status_code == 409

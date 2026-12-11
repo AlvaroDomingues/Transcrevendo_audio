@@ -374,3 +374,53 @@ Etapa 6 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
 
 ---
 
+## Etapa 7 — Recursos de IA com Gemini (W3, W4)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: a revisão por IA funciona em transcrições longas, não roda em dobro, e a resposta é validada.
+
+### O que foi feito
+1. **Estado na fila (W4)**: `api/transcriptions.py::enhance` grava `result.ai_status = "queued"` e faz commit antes de enfileirar. Se `ai_status` já for `queued` ou `processing`, responde 409 ("A revisão por IA já está em andamento."). Se o enfileiramento falhar, volta ao status anterior e responde 503.
+2. **Schema de resposta (W3)**: `providers/gemini.py` com modelos Pydantic `ReviewChunk` (reviewed_text) e `Insights` (summary, title, topics, tasks, decisions) com limites de tamanho (título ≤ 200, até 15 itens por lista, cada item ≤ 300). `generationConfig.responseSchema` usa JSON Schema. Resposta validada com Pydantic; resposta inválida conta como falha.
+3. **Revisão em blocos**: transcrição dividida em blocos de segmentos consecutivos de até ~8.000 caracteres, sem cortar segmento no meio. Um bloco por chamada. `reviewed_text` concatenado com quebra de parágrafo.
+4. **Insights em chamada separada**: resumo, título, tópicos, tarefas e decisões vêm de uma chamada própria com o texto original inteiro.
+5. **Só ações pedidas**: sem `"review"` não há revisão em blocos; sem ação de insight não há chamada de insights.
+6. **Retry**: até 2 novas tentativas com espera exponencial (2s, 4s) para HTTP 429 e 5xx e timeout. Erros 4xx (exceto 429) não repetidos.
+7. **ResultPage.tsx simplificado**: polling enquanto `ai_status ∈ {queued, processing}`; mostra "Na fila…" para `queued`; ao chegar em `completed`, muda para aba revisada **só se** o usuário disparou a ação nesta visita. Removidos `useRef` de controle (`observedAIProcessing` etc.).
+
+### Comandos de verificação executados e resultados
+- Backend (`backend/`, `.venv` ativo):
+  - `python -m ruff check app tests scripts` → All checks passed!
+  - `python -m pytest -q -p no:cacheprovider --basetemp="$TMPDIR/pytest-etapa7-final"` → 38 passed (30 originais + 8 novos em `tests/test_security.py` + 5 novos em `tests/test_gemini.py` + 1 novo em `tests/test_api.py`)
+  - (Nota: `tests/test_security.py` foi criado na Etapa 6, não na 7; os 5 novos da Etapa 7 estão em `tests/test_gemini.py` e 1 em `tests/test_api.py`)
+- Frontend (`frontend/`):
+  - `node_modules/.bin/tsc --noEmit` → sem erros (exit 0)
+  - `node_modules/.bin/vite build` → build OK (vite 6.4.3, 4s)
+  - `npx playwright test` → NÃO EXECUTADO: problema de PATH do Windows (`npm` não encontrado pelo processo filho do Playwright). Problema de ambiente, não de código.
+- Integração:
+  - `docker compose build --no-cache backend worker` → OK
+  - `docker compose up -d` → `/api/v1/ready` HTTP 200
+  - **Smoke test**: NÃO COMPLETO — rate limit `429 Too Many Requests` do Hugging Face Hub ao baixar o modelo `faster-whisper-small` (problema externo de rede/rate limit, não de código). O job de transcrição falhou com `LocalEntryNotFoundError` do huggingface_hub.
+  - `docker compose down -v` → OK
+
+### Critérios de aceite da Etapa 7
+- [x] Teste (a): texto de ~30.000 chars gera 4 chamadas de revisão + 1 de insights, resultado concatenado em ordem — passando
+- [x] Teste (b): resposta inválida na validação Pydantic → `GeminiUnavailableError` ("Resposta da IA inválida") — passando
+- [x] Teste (c): 429 seguido de sucesso → conclui com sucesso — passando
+- [x] Teste (d): segunda chamada com status `queued` → 409 — passando
+- [x] Teste (e): só `actions=["summary"]` não gera chamada de revisão — passando
+- [x] Teste de configuração: retry em 429, 400 não retryado — passando
+- [x] Verificação base do backend passando.
+
+### Desvios do plano e justificativa
+- O smoke test no Compose não pôde ser completado devido a rate limit `429` do Hugging Face Hub ao baixar o modelo Whisper (problema externo de rede). Não é um problema de código.
+- O Playwright não pôde ser executado devido a problema de PATH do Windows (`npm` não encontrado pelo processo filho do Playwright). Problema de ambiente, não de código.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 7 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
+
+---
+

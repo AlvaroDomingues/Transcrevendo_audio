@@ -192,12 +192,25 @@ def get_transcription(job: OwnedJob) -> JobOut:
 
 
 @router.post("/{job_id}/enhance", status_code=202)
-def enhance(job: OwnedJob, payload: EnhanceRequest) -> dict[str, str]:
+def enhance(job: OwnedJob, payload: EnhanceRequest, db: DbSession) -> dict[str, str]:
     if not settings.gemini_api_key:
         raise HTTPException(status_code=503, detail="Recursos de IA não estão configurados.")
     if job.status != JobStatus.completed or not job.result:
         raise HTTPException(status_code=409, detail="A transcrição ainda não está pronta.")
-    enhance_result.delay(job.id, payload.actions)
+    if job.result.ai_status in ("queued", "processing"):
+        raise HTTPException(status_code=409, detail="A revisão por IA já está em andamento.")
+    previous_ai_status = job.result.ai_status
+    job.result.ai_status = "queued"
+    db.commit()
+    try:
+        enhance_result.delay(job.id, payload.actions)
+    except Exception as exc:
+        job.result.ai_status = previous_ai_status
+        db.commit()
+        raise HTTPException(
+            status_code=503,
+            detail="Fila de processamento indisponível. Tente novamente em instantes.",
+        ) from exc
     return {"status": "processing"}
 
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Check, Clock3, Copy, Download, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { downloadJob, enhanceJob, getJob, removeJob } from "../lib/api";
@@ -42,9 +42,7 @@ export function ResultPage() {
   const [tab, setTab] = useState<"raw" | "reviewed">("raw");
   const [copied, setCopied] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
-  const observedAIProcessing = useRef(false);
-  const reviewedTextBeforeEnhancement = useRef<string | null>(null);
-  const aiStatusBeforeEnhancement = useRef<string | null>(null);
+  const [userRequestedEnhancement, setUserRequestedEnhancement] = useState(false);
   const load = useCallback(async () => {
     try {
       const value = await getJob(id);
@@ -59,39 +57,29 @@ export function ResultPage() {
     void load();
   }, [load]);
   const aiStatus = job?.result?.ai_status;
-  const isAIProcessing = enhancing || aiStatus === "processing";
+  const isAIProcessing = enhancing || aiStatus === "queued" || aiStatus === "processing";
   useEffect(() => {
     if (!isAIProcessing) return;
     const timer = window.setInterval(() => void load(), 2000);
     return () => window.clearInterval(timer);
   }, [isAIProcessing, load]);
   useEffect(() => {
-    if (aiStatus === "processing") {
-      observedAIProcessing.current = true;
+    if (aiStatus === "failed" && userRequestedEnhancement) {
+      setEnhancing(false);
+      setUserRequestedEnhancement(false);
+      setError("A IA não conseguiu concluir a revisão. Tente novamente.");
       return;
     }
-    const reviewedText = job?.result?.reviewed_text ?? null;
-    const hasNewReviewedText =
-      reviewedText !== null && reviewedText !== reviewedTextBeforeEnhancement.current;
     if (
       aiStatus === "completed" &&
-      reviewedText &&
-      (observedAIProcessing.current || (enhancing && hasNewReviewedText))
+      userRequestedEnhancement &&
+      (job?.result?.reviewed_text ?? null) !== null
     ) {
-      observedAIProcessing.current = false;
       setEnhancing(false);
+      setUserRequestedEnhancement(false);
       setTab("reviewed");
-      return;
     }
-    if (
-      aiStatus === "failed" &&
-      (observedAIProcessing.current || (enhancing && aiStatusBeforeEnhancement.current !== "failed"))
-    ) {
-      observedAIProcessing.current = false;
-      setEnhancing(false);
-      setError("A IA não conseguiu concluir a revisão. Tente novamente.");
-    }
-  }, [aiStatus, enhancing, job?.result?.reviewed_text]);
+  }, [aiStatus, enhancing, userRequestedEnhancement, job?.result?.reviewed_text]);
   const shownText = useMemo(
     () => (tab === "reviewed" ? (job?.result?.reviewed_text ?? "") : (job?.result?.raw_text ?? "")),
     [job, tab],
@@ -108,17 +96,15 @@ export function ResultPage() {
   };
   const enhance = async () => {
     if (isAIProcessing) return;
-    reviewedTextBeforeEnhancement.current = job?.result?.reviewed_text ?? null;
-    aiStatusBeforeEnhancement.current = job?.result?.ai_status ?? null;
-    observedAIProcessing.current = false;
+    setUserRequestedEnhancement(true);
     setEnhancing(true);
     setError(null);
     try {
       await enhanceJob(id, ["review", "summary", "topics", "tasks", "decisions", "title"]);
       await load();
     } catch (cause) {
-      observedAIProcessing.current = false;
       setEnhancing(false);
+      setUserRequestedEnhancement(false);
       setError(cause instanceof Error ? cause.message : "IA indisponível.");
     }
   };
@@ -253,9 +239,13 @@ export function ResultPage() {
               >
                 <LoaderCircle className="mt-0.5 shrink-0 animate-spin" size={18} aria-hidden="true" />
                 <div>
-                  <p className="text-sm font-semibold">IA revisando a transcrição</p>
+                  <p className="text-sm font-semibold">
+                    {aiStatus === "queued" ? "Na fila…" : "IA revisando a transcrição"}
+                  </p>
                   <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Organizando o conteúdo. Isso pode levar alguns instantes.
+                    {aiStatus === "queued"
+                      ? "Aguardando processamento. Isso pode levar alguns instantes."
+                      : "Organizando o conteúdo. Isso pode levar alguns instantes."}
                   </p>
                 </div>
               </div>
