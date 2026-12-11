@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clock3, Copy, Download, Sparkles, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Clock3, Copy, Download, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
 import { downloadJob, enhanceJob, getJob, removeJob } from "../lib/api";
 import type { Job, Segment } from "../lib/types";
@@ -14,12 +14,42 @@ function Segments({ segments, timestamps }: { segments: Segment[]; timestamps: b
 export function ResultPage() {
   const { id = "" } = useParams(); const navigate = useNavigate();
   const [job, setJob] = useState<Job | null>(null); const [error, setError] = useState<string | null>(null); const [timestamps, setTimestamps] = useState(true); const [tab, setTab] = useState<"raw" | "reviewed">("raw"); const [copied, setCopied] = useState(false); const [enhancing, setEnhancing] = useState(false);
-  const load = useCallback(async () => { try { const value = await getJob(id); setJob(value); if (value.result?.ai_status === "processing") window.setTimeout(() => void load(), 2000); } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao carregar transcrição."); } }, [id]);
+  const observedAIProcessing = useRef(false); const reviewedTextBeforeEnhancement = useRef<string | null>(null); const aiStatusBeforeEnhancement = useRef<string | null>(null);
+  const load = useCallback(async () => { try { const value = await getJob(id); setJob(value); return value; } catch (cause) { setError(cause instanceof Error ? cause.message : "Falha ao carregar transcrição."); return null; } }, [id]);
   useEffect(() => { void load(); }, [load]);
+  const aiStatus = job?.result?.ai_status;
+  const isAIProcessing = enhancing || aiStatus === "processing";
+  useEffect(() => {
+    if (!isAIProcessing) return;
+    const timer = window.setInterval(() => void load(), 2000);
+    return () => window.clearInterval(timer);
+  }, [isAIProcessing, load]);
+  useEffect(() => {
+    if (aiStatus === "processing") { observedAIProcessing.current = true; return; }
+    const reviewedText = job?.result?.reviewed_text ?? null;
+    const hasNewReviewedText = reviewedText !== null && reviewedText !== reviewedTextBeforeEnhancement.current;
+    if (aiStatus === "completed" && reviewedText && (observedAIProcessing.current || (enhancing && hasNewReviewedText))) {
+      observedAIProcessing.current = false; setEnhancing(false); setTab("reviewed"); return;
+    }
+    if (aiStatus === "failed" && (observedAIProcessing.current || (enhancing && aiStatusBeforeEnhancement.current !== "failed"))) {
+      observedAIProcessing.current = false; setEnhancing(false); setError("A IA não conseguiu concluir a revisão. Tente novamente.");
+    }
+  }, [aiStatus, enhancing, job?.result?.reviewed_text]);
   const shownText = useMemo(() => tab === "reviewed" ? job?.result?.reviewed_text ?? "" : job?.result?.raw_text ?? "", [job, tab]);
   const copy = async () => { await navigator.clipboard.writeText(shownText); setCopied(true); window.setTimeout(() => setCopied(false), 1800); };
   const remove = async () => { if (!window.confirm("Excluir permanentemente esta transcrição?")) return; await removeJob(id); navigate("/"); };
-  const enhance = async () => { setEnhancing(true); setError(null); try { await enhanceJob(id, ["review", "summary", "topics", "tasks", "decisions", "title"]); await load(); } catch (cause) { setError(cause instanceof Error ? cause.message : "IA indisponível."); } finally { setEnhancing(false); } };
+  const enhance = async () => {
+    if (isAIProcessing) return;
+    reviewedTextBeforeEnhancement.current = job?.result?.reviewed_text ?? null;
+    aiStatusBeforeEnhancement.current = job?.result?.ai_status ?? null;
+    observedAIProcessing.current = false;
+    setEnhancing(true); setError(null);
+    try { await enhanceJob(id, ["review", "summary", "topics", "tasks", "decisions", "title"]); await load(); }
+    catch (cause) {
+      observedAIProcessing.current = false; setEnhancing(false);
+      setError(cause instanceof Error ? cause.message : "IA indisponível.");
+    }
+  };
   if (error && !job) return <div className="shell py-16"><p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">{error}</p></div>;
   if (!job?.result) return <div className="shell py-16"><p className="text-slate-600">Carregando transcrição…</p></div>;
   const base = job.original_filename.replace(/\.[^.]+$/, "") || "transcricao";
@@ -31,7 +61,7 @@ export function ResultPage() {
     <div className="mt-7 grid gap-7 lg:grid-cols-[1fr_280px]"><section><div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex rounded-lg bg-mist p-1" role="tablist"><button className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === "raw" ? "bg-white shadow-sm" : "text-slate-500"}`} onClick={() => setTab("raw")} role="tab" aria-selected={tab === "raw"}>Original</button>{job.result.reviewed_text ? <button className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === "reviewed" ? "bg-white shadow-sm" : "text-slate-500"}`} onClick={() => setTab("reviewed")} role="tab" aria-selected={tab === "reviewed"}>Revisada por IA</button> : null}</div><label className="flex cursor-pointer items-center gap-2 text-sm font-medium"><input type="checkbox" checked={timestamps} onChange={event => setTimestamps(event.target.checked)} /> Mostrar timestamps</label></div>
       {tab === "reviewed" ? <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"><strong>Versão processada por IA.</strong> Pode alterar nomes, números ou termos. Compare com o original.</div> : null}
       <div className="mt-4 min-h-96 rounded-xl border border-line bg-white p-5 sm:p-7">{tab === "raw" && timestamps ? <Segments segments={job.result.segments} timestamps /> : <p className="whitespace-pre-wrap leading-7 text-slate-700">{shownText}</p>}</div>
-    </section><aside className="space-y-4"><button onClick={copy} className="primary-button w-full">{copied ? <Check size={17} /> : <Copy size={17} />}{copied ? "Copiado" : "Copiar texto"}</button><div className="rounded-xl border border-line p-4"><h2 className="font-bold">Baixar {isReviewed ? "versão revisada" : "original"}</h2><div className="mt-3 grid grid-cols-2 gap-2">{downloadFormats.map(format => <button key={format} onClick={() => void downloadJob(id, format, base, downloadVersion)} className="secondary-button px-3"><Download size={15} /> {format.toUpperCase()}</button>)}</div>{isReviewed ? <p className="mt-3 text-xs leading-5 text-slate-500">SRT e VTT permanecem na versão original para preservar timestamps.</p> : null}</div><div className="rounded-xl border border-line p-4"><h2 className="flex items-center gap-2 font-bold"><Sparkles size={17} className="text-cobalt" /> Melhorar com IA</h2><p className="mt-2 text-xs leading-5 text-slate-500">Gemini recebe somente texto. Original preservado.</p><button className="secondary-button mt-3 w-full" onClick={enhance} disabled={enhancing || job.result.ai_status === "processing"}>{enhancing || job.result.ai_status === "processing" ? "Processando…" : "Revisar e resumir"}</button></div></aside></div>
+    </section><aside className="space-y-4"><button onClick={copy} className="primary-button w-full">{copied ? <Check size={17} /> : <Copy size={17} />}{copied ? "Copiado" : "Copiar texto"}</button><div className="rounded-xl border border-line p-4"><h2 className="font-bold">Baixar {isReviewed ? "versão revisada" : "original"}</h2><div className="mt-3 grid grid-cols-2 gap-2">{downloadFormats.map(format => <button key={format} onClick={() => void downloadJob(id, format, base, downloadVersion)} className="secondary-button px-3"><Download size={15} /> {format.toUpperCase()}</button>)}</div>{isReviewed ? <p className="mt-3 text-xs leading-5 text-slate-500">SRT e VTT permanecem na versão original para preservar timestamps.</p> : null}</div><div className={`rounded-xl border p-4 transition-colors ${isAIProcessing ? "border-blue-200 bg-blue-50/60" : "border-line"}`}><h2 className="flex items-center gap-2 font-bold"><Sparkles size={17} className="text-cobalt" /> Melhorar com IA</h2><p className="mt-2 text-xs leading-5 text-slate-500">Gemini recebe somente texto. Original preservado.</p>{isAIProcessing ? <div className="mt-3 flex items-start gap-3 rounded-lg border border-blue-200 bg-white p-3 text-cobalt" role="status" aria-live="polite"><LoaderCircle className="mt-0.5 shrink-0 animate-spin" size={18} aria-hidden="true" /><div><p className="text-sm font-semibold">IA revisando a transcrição</p><p className="mt-1 text-xs leading-5 text-slate-600">Organizando o conteúdo. Isso pode levar alguns instantes.</p></div></div> : null}<button className="secondary-button mt-3 w-full" onClick={enhance} disabled={isAIProcessing} aria-busy={isAIProcessing}>{isAIProcessing ? <><LoaderCircle className="animate-spin" size={17} aria-hidden="true" /> Revisando transcrição…</> : "Revisar e resumir"}</button></div></aside></div>
     {job.result.summary ? <section className="mt-10 border-t border-line pt-8"><h2 className="text-2xl font-extrabold">Resumo por IA</h2><p className="mt-4 max-w-4xl leading-7 text-slate-700">{job.result.summary}</p><div className="mt-7 grid gap-6 md:grid-cols-3">{[["Tópicos", job.result.topics], ["Decisões", job.result.decisions], ["Tarefas", job.result.tasks]].map(([title, items]) => <div key={title as string}><h3 className="font-bold">{title as string}</h3><ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-600">{(items as string[] | null)?.map(item => <li key={item}>{item}</li>)}</ul></div>)}</div></section> : null}
   </div>;
 }
