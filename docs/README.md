@@ -28,6 +28,8 @@ O Transcreve recebe áudio ou vídeo no navegador, processa a mídia de forma as
 | [11 — Rastreabilidade](11-rastreabilidade-de-funcoes.md) | Ligações entre componentes, funções, endpoints, serviços e tarefas |
 | [12 — Operação e diagnóstico](12-operacao-e-diagnostico.md) | Saúde, logs, banco, Redis, fila, mídia e limpeza segura |
 | [13 — Riscos e evolução](13-riscos-e-evolucao.md) | Divergências, riscos priorizados e evolução recomendada |
+| [14 — Relatório de varredura (dez/2026)](14-relatorio-varredura-2026-12.md) | Revisão completa, custo da transcrição e recomendação de hospedagem |
+| [15 — Plano de implementação](15-plano-de-implementacao.md) | Etapas verificáveis para aplicar as melhorias do relatório 14 |
 
 ## Relação dos diagramas
 
