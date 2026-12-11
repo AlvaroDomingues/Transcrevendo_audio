@@ -1,9 +1,10 @@
 import tempfile
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import structlog
+from celery.exceptions import SoftTimeLimitExceeded
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
@@ -12,7 +13,12 @@ from app.providers.gemini import GeminiUnavailableError, gemini
 from app.providers.transcription import provider
 from app.services.media import MediaValidationError, preprocess_audio, probe_media
 from app.services.storage import storage
-from app.workers.celery_app import celery_app
+from app.workers.celery_app import (
+    HARD_TIME_LIMIT,
+    RECONCILE_STUCK_OLDER_THAN,
+    SOFT_TIME_LIMIT,
+    celery_app,
+)
 
 logger = structlog.get_logger()
 
@@ -28,12 +34,44 @@ def update_job(job_id: str, status: JobStatus, progress: int) -> TranscriptionJo
         return job
 
 
-@celery_app.task(name="app.workers.tasks.transcribe_job", bind=True, autoretry_for=(), max_retries=0)
+@celery_app.task(
+    name="app.workers.tasks.transcribe_job",
+    bind=True,
+    autoretry_for=(),
+    max_retries=0,
+    time_limit=HARD_TIME_LIMIT,
+    soft_time_limit=SOFT_TIME_LIMIT,
+)
 def transcribe_job(self, job_id: str) -> None:
     source: Path | None = None
     last_write: float | None = None
     last_progress: int | None = None
     try:
+        with SessionLocal() as db:
+            job = db.get(TranscriptionJob, job_id)
+            if not job:
+                return
+            # Idempotência: job já terminado não é reprocessado.
+            if job.status in (JobStatus.completed, JobStatus.failed):
+                logger.info("transcription_duplicate_skipped", job_id=job_id, status=job.status)
+                return
+            # Estado de processamento ativo e atualizado recentemente (< 2 min):
+            # outro worker já está cuidando ou este worker está reprocessando.
+            # `pending` não entra aqui: é o primeiro processamento, deve seguir.
+            now = datetime.now(UTC)
+            if (
+                job.status
+                in (
+                    JobStatus.validating,
+                    JobStatus.preprocessing,
+                    JobStatus.transcribing,
+                    JobStatus.post_processing,
+                )
+                and job.updated_at is not None
+                and (now - job.updated_at) < timedelta(minutes=2)
+            ):
+                logger.info("transcription_duplicate_skipped", job_id=job_id, status=job.status)
+                return
         job = update_job(job_id, JobStatus.validating, 10)
         if not job:
             return
@@ -95,6 +133,14 @@ def transcribe_job(self, job_id: str) -> None:
                 db.commit()
         finally:
             storage.delete_workdir(workdir)
+    except SoftTimeLimitExceeded:
+        logger.exception("transcription_time_limit_exceeded", job_id=job_id)
+        with SessionLocal() as db:
+            current = db.get(TranscriptionJob, job_id)
+            if current:
+                current.status = JobStatus.failed
+                current.error_message = "O processamento excedeu o tempo máximo."
+                db.commit()
     except Exception as exc:
         logger.exception("transcription_failed", job_id=job_id, error_type=type(exc).__name__)
         with SessionLocal() as db:
@@ -149,8 +195,90 @@ def cleanup_expired() -> int:
         jobs = db.scalars(select(TranscriptionJob).where(TranscriptionJob.expires_at <= now)).all()
         for job in jobs:
             storage.delete(job.stored_filename)
-            job.status = JobStatus.expired
             db.delete(job)
             count += 1
         db.commit()
     return count
+
+
+@celery_app.task(name="app.workers.tasks.reconcile_jobs")
+def reconcile_jobs() -> dict[str, int]:
+    """Reconcilia jobs travados e limpa arquivos órfãos do storage.
+
+    - Jobs em estado ativo com `updated_at` mais antigo que o hard limit + 15 min
+      viram `failed` e o arquivo bruto é apagado.
+    - Arquivos soltos na raiz do storage com mais de 2 horas que não pertencem a
+      nenhum job são apagados.
+    - Diretórios `job-*` com mais de 2 horas são apagados com `delete_workdir`.
+    Retorna contagens e registra um log estruturado `reconcile_done`.
+    """
+    stuck_older_than = datetime.now(UTC) - timedelta(seconds=RECONCILE_STUCK_OLDER_THAN)
+    file_older_than = datetime.now(UTC) - timedelta(hours=2)
+
+    jobs_marked_failed = 0
+    orphan_files_removed = 0
+    workdirs_removed = 0
+
+    with SessionLocal() as db:
+        stuck_jobs = db.scalars(
+            select(TranscriptionJob).where(
+                TranscriptionJob.status.in_(
+                    [
+                        JobStatus.pending,
+                        JobStatus.validating,
+                        JobStatus.preprocessing,
+                        JobStatus.transcribing,
+                        JobStatus.post_processing,
+                    ]
+                ),
+                TranscriptionJob.updated_at < stuck_older_than,
+            )
+        ).all()
+        for job in stuck_jobs:
+            job.status = JobStatus.failed
+            job.error_message = "O processamento foi interrompido. Envie o arquivo novamente."
+            storage.delete(job.stored_filename)
+            jobs_marked_failed += 1
+        db.commit()
+
+        active_stored = {row[0] for row in db.execute(select(TranscriptionJob.stored_filename)).all()}
+
+    for entry in storage.root.iterdir():
+        if not entry.is_file():
+            continue
+        try:
+            mtime = datetime.fromtimestamp(entry.stat().st_mtime, tz=UTC)
+        except OSError:
+            continue
+        if mtime > file_older_than:
+            continue
+        if entry.name in active_stored:
+            continue
+        entry.unlink(missing_ok=True)
+        orphan_files_removed += 1
+
+    for entry in storage.root.iterdir():
+        if not entry.is_dir():
+            continue
+        if not entry.name.startswith("job-"):
+            continue
+        try:
+            mtime = datetime.fromtimestamp(entry.stat().st_mtime, tz=UTC)
+        except OSError:
+            continue
+        if mtime > file_older_than:
+            continue
+        storage.delete_workdir(entry)
+        workdirs_removed += 1
+
+    logger.info(
+        "reconcile_done",
+        jobs_marked_failed=jobs_marked_failed,
+        orphan_files_removed=orphan_files_removed,
+        workdirs_removed=workdirs_removed,
+    )
+    return {
+        "jobs_marked_failed": jobs_marked_failed,
+        "orphan_files_removed": orphan_files_removed,
+        "workdirs_removed": workdirs_removed,
+    }

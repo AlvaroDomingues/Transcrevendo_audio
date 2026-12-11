@@ -5,6 +5,15 @@ from app.core.config import settings
 from app.providers.transcription import provider
 
 celery_app = Celery("transcreve", broker=settings.redis_url, backend=settings.redis_url)
+
+# Limites de tempo derivados da configuração.
+# Pior caso assumido: RTF de 3x (transcrição demora até 3x a duração do áudio).
+HARD_TIME_LIMIT = settings.max_duration_minutes * 60 * 3  # segundos
+SOFT_TIME_LIMIT = int(HARD_TIME_LIMIT * 0.9)
+VISIBILITY_TIMEOUT = HARD_TIME_LIMIT + 1800  # 30 min a mais que o hard limit
+RECONCILE_STUCK_OLDER_THAN = HARD_TIME_LIMIT + 15 * 60  # hard limit + 15 min
+
+
 celery_app.conf.update(
     task_serializer="json",
     result_serializer="json",
@@ -14,8 +23,10 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_acks_late=True,
     broker_connection_retry_on_startup=True,
+    broker_transport_options={"visibility_timeout": VISIBILITY_TIMEOUT},
     beat_schedule={
-        "cleanup-expired-hourly": {"task": "app.workers.tasks.cleanup_expired", "schedule": 3600.0}
+        "cleanup-expired-hourly": {"task": "app.workers.tasks.cleanup_expired", "schedule": 3600.0},
+        "reconcile-jobs-every-10-min": {"task": "app.workers.tasks.reconcile_jobs", "schedule": 600.0},
     },
 )
 celery_app.autodiscover_tasks(["app.workers"])

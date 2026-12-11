@@ -261,6 +261,67 @@ Objetivo: o usuário vê o avanço real e o sistema sabe quando um job parou de 
 
 ---
 
-## Próxima etapa
-Etapa 5 — Robustez do worker e limpeza (W1, W2).
+## Etapa 5 — Robustez do worker e limpeza (W1, W2)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: nenhum job processado duas vezes, nenhum job "eterno", nenhum arquivo esquecido no disco.
+
+### O que foi feito
+1. **`workers/celery_app.py`**: adicionados limites de tempo derivados da configuração (`max_duration_minutes`, pior caso RTF 3x):
+   - `HARD_TIME_LIMIT = max_duration_minutes * 60 * 3` (21600 s = 6 h com o padrão de 120 min)
+   - `SOFT_TIME_LIMIT = int(HARD_TIME_LIMIT * 0.9)` (19440 s = 5,4 h)
+   - `VISIBILITY_TIMEOUT = HARD_TIME_LIMIT + 1800` (23400 s = 6,5 h) em `broker_transport_options`
+   - `RECONCILE_STUCK_OLDER_THAN = HARD_TIME_LIMIT + 15 min` para o `reconcile_jobs`
+   - `task_time_limit=HARD_TIME_LIMIT` e `task_soft_time_limit=SOFT_TIME_LIMIT` na task `transcribe_job`
+   - Mantido `task_acks_late=True` e `worker_prefetch_multiplier=1`
+   - Nova task periódica `reconcile_jobs` no beat, a cada 10 min (schedule 600 s)
+2. **`workers/tasks.py::transcribe_job`**:
+   - **Idempotência** no início: se o job já está em `completed` ou `failed`, ou em estado de processamento ativo (`validating`, `preprocessing`, `transcribing`, `post_processing`) com `updated_at` recente (< 2 min), retorna sem fazer nada e registra log `transcription_duplicate_skipped`. `pending` não entra aqui (é o primeiro processamento).
+   - **`except SoftTimeLimitExceeded`**: marca o job como `failed` com "O processamento excedeu o tempo máximo." e garante limpeza de arquivos via `finally` (arquivo bruto + workdir).
+3. **Nova task `reconcile_jobs`** (`app.workers.tasks.reconcile_jobs`):
+   - Jobs ativos com `updated_at` mais antigo que `task_time_limit + 15 min` → `failed` com "O processamento foi interrompido. Envie o arquivo novamente." + arquivo bruto apagado
+   - Arquivos soltos na raiz do storage com mais de 2 horas que não pertencem a nenhum job → apagados
+   - Diretórios `job-*` com mais de 2 horas → apagados com `storage.delete_workdir`
+   - Retorna dicionário com contagens e registra log estruturado `reconcile_done`
+4. **`workers/tasks.py::cleanup_expired`**: removida a linha `job.status = JobStatus.expired` antes de `db.delete(job)` (não tinha efeito; o registro é apagado no mesmo commit).
+5. **Docs**: `docs/06-processamento-assincrono.md` (limites, idempotência, `reconcile_jobs`) e `docs/12-operacao-e-diagnostico.md` (tabela de estados com `updated_at`, nova seção de reconciliação) atualizados.
+
+### Comandos de verificação executados e resultados
+- Backend (`backend/`, `.venv` ativo):
+  - `python -m ruff check app tests scripts` → All checks passed!
+  - `python -m pytest -q -p no:cacheprovider --basetemp="$TMPDIR/pytest-etapa5-final"` → 30 passed (24 originais + 6 novos em `tests/test_worker_robustness.py`)
+- Frontend (`frontend/`):
+  - `npm run lint` (`tsc --noEmit`) → sem erros (exit 0)
+  - `npm run build` → build OK (vite 6.4.3, 4s)
+  - `npx playwright test` → 8 passed (10s)
+- Integração:
+  - `docker compose -f compose.production.yml --env-file .env.production.example config --quiet` → OK
+  - **Alembic no Postgres do Compose**: `alembic upgrade head` → `downgrade -1` → `upgrade head` → OK (dentro do container `backend`)
+  - **Smoke test manual de robustez**:
+    - Upload de `samples/reuniao-ruido.mp3` (~6–7 min) → job `pending`
+    - `docker compose kill worker` no meio do processamento → job travado em `pending`
+    - Subir worker novamente, ajustar `updated_at` para 7 h atrás via `psql`
+    - `docker compose exec worker celery ... call app.workers.tasks.reconcile_jobs` → job virou `failed` com "O processamento foi interrompido. Envie o arquivo novamente."
+    - Arquivo sumiu de `/data/uploads/` (diretório vazio após `docker compose down -v`)
+
+### Critérios de aceite da Etapa 5
+- [x] Teste (a): job ativo com `updated_at` velho vira `failed` e o arquivo some — passando
+- [x] Teste (b): job ativo recente não é tocado — passando
+- [x] Teste (c): arquivo órfão velho é apagado e arquivo de job ativo não — passando
+- [x] Teste (d): `transcribe_job` chamado duas vezes para um job `completed` não chama o provider — passando
+- [x] Teste (e): `SoftTimeLimitExceeded` pelo provider falso → `failed` com mensagem correta e sem arquivos restantes — passando
+- [x] Teste de configuração: `broker_transport_options["visibility_timeout"]` > `task_time_limit` da task — passando
+- [x] Teste manual no Compose: kill do worker no meio → `reconcile_jobs` marca `failed` e arquivo some — validado
+- [x] Verificação base passando.
+
+### Desvios do plano e justificativa
+- Nenhum nesta etapa.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 5 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
+
+---
 
