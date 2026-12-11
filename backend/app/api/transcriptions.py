@@ -4,6 +4,7 @@ from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated, Literal
 
+import structlog
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile, status
 from fastapi.responses import Response
 from redis import Redis
@@ -15,12 +16,13 @@ from app.models import JobStatus, TranscriptionJob
 from app.schemas.transcription import EnhanceRequest, JobCreated, JobOut, ResultOut
 from app.services.export import to_json, to_srt, to_vtt
 from app.services.media import MediaValidationError, sniff_media
-from app.services.security import hash_value, new_access_token, safe_display_filename
+from app.services.security import hash_ip, hash_value, new_access_token, safe_display_filename
 from app.services.storage import storage
 from app.workers.tasks import enhance_result, transcribe_job
 
 router = APIRouter(prefix="/transcriptions", tags=["transcriptions"])
 redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
+logger = structlog.get_logger()
 
 
 def client_ip(request: Request) -> str:
@@ -40,10 +42,11 @@ def client_ip(request: Request) -> str:
 
 def enforce_rate_limit(ip_hash: str, db: DbSession) -> None:
     try:
-        key = f"upload-rate:{ip_hash}"
-        count = redis_client.incr(key)
-        if count == 1:
-            redis_client.expire(key, 3600)
+        pipe = redis_client.pipeline()
+        pipe.set(f"upload-rate:{ip_hash}", 0, ex=3600, nx=True)
+        pipe.incr(f"upload-rate:{ip_hash}")
+        results = pipe.execute()
+        count = results[1]
         if count > settings.max_uploads_per_hour:
             raise HTTPException(
                 status_code=429, detail="Limite de uploads atingido. Tente novamente mais tarde."
@@ -51,6 +54,7 @@ def enforce_rate_limit(ip_hash: str, db: DbSession) -> None:
     except HTTPException:
         raise
     except Exception:
+        logger.exception("rate_limit_unavailable", ip_hash=ip_hash)
         pass
     active = db.scalar(
         select(func.count())
@@ -124,8 +128,11 @@ async def create_transcription(
     file: Annotated[UploadFile, File()],
     language: Annotated[str | None, Form()] = None,
 ) -> JobCreated:
-    ip_hash = hash_value(client_ip(request))
+    ip_hash = hash_ip(client_ip(request), settings.ip_hash_secret)
     enforce_rate_limit(ip_hash, db)
+    allowed_languages = {"auto", "pt", "en", "es", "fr", "de", "it"}
+    if language is not None and language not in allowed_languages:
+        raise HTTPException(status_code=422, detail="Idioma não suportado.")
     original = safe_display_filename(file.filename)
     suffix = Path(original).suffix.lower()[:10]
     stored_filename = f"{uuid.uuid4().hex}{suffix}"

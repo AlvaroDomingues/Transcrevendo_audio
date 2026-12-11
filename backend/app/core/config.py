@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     auto_create_schema: bool = True
     enable_api_docs: bool = True
     trust_proxy_headers: bool = False
+    ip_hash_secret: str = ""
     whisper_model: str = "small"
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
@@ -41,6 +42,15 @@ class Settings(BaseSettings):
     @property
     def max_file_size_bytes(self) -> int:
         return self.max_file_size_mb * 1024 * 1024
+
+    @model_validator(mode="after")
+    def _validate_production_secrets(self) -> "Settings":
+        if self.environment == "production" and not self.ip_hash_secret:
+            raise ValueError(
+                "IP_HASH_SECRET é obrigatório em produção "
+                "(gere com: python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+            )
+        return self
 
 
 @lru_cache

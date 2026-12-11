@@ -60,4 +60,4 @@ class EnhanceRequest(BaseModel):
 class HealthOut(BaseModel):
     status: str
     gemini_available: bool
-    whisper_model: str
+    whisper_model: str | None = None

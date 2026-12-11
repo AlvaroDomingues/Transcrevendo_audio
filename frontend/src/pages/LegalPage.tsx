@@ -7,8 +7,8 @@ const pages: Record<string, { title: string; body: React.ReactNode }> = {
     body: (
       <>
         <p>
-          Coletamos apenas o arquivo enviado, metadados técnicos, IP transformado em hash para proteção contra
-          abuso e o texto produzido. Não exigimos nome, conta ou cadastro.
+          Coletamos apenas o arquivo enviado, metadados técnicos, IP transformado em hash com chave
+          secreta para proteção contra abuso e o texto produzido. Não exigimos nome, conta ou cadastro.
         </p>
         <h2>Retenção e exclusão</h2>
         <p>

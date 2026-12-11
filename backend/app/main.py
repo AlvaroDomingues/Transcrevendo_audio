@@ -61,7 +61,11 @@ async def validation_error(_: Request, __: RequestValidationError) -> JSONRespon
 
 @app.get(f"{settings.api_prefix}/health", response_model=HealthOut, tags=["health"])
 def health() -> HealthOut:
-    return HealthOut(status="ok", gemini_available=gemini.available, whisper_model=settings.whisper_model)
+    return HealthOut(
+        status="ok",
+        gemini_available=gemini.available,
+        whisper_model=None if settings.environment == "production" else settings.whisper_model,
+    )
 
 
 @app.get(f"{settings.api_prefix}/ready", tags=["health"])

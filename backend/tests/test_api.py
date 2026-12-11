@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import TranscriptionJob
-from app.services.security import hash_value
+from app.services.security import hash_ip
 
 
 def create_job(client, wav_bytes):
@@ -64,7 +64,7 @@ def test_trusted_proxy_header_separates_rate_limit_identity(client, wav_bytes):
         with SessionLocal() as db:
             job = db.get(TranscriptionJob, response.json()["id"])
             assert job
-            assert job.client_ip_hash == hash_value("203.0.113.25")
+            assert job.client_ip_hash == hash_ip("203.0.113.25", settings.ip_hash_secret)
     finally:
         settings.trust_proxy_headers = original
 

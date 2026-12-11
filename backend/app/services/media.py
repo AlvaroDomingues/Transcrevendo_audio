@@ -41,10 +41,19 @@ def sniff_media(path: Path, declared_mime: str, original_filename: str) -> str:
     if extension not in ALLOWED_EXTENSIONS:
         raise MediaValidationError("Formato de arquivo não suportado.")
     kind = filetype.guess(path)
-    detected = kind.mime if kind else declared_mime.split(";", 1)[0].lower()
-    if detected not in ALLOWED_MIMES:
-        raise MediaValidationError("O conteúdo do arquivo não corresponde a áudio ou vídeo suportado.")
-    return detected
+    if kind:
+        detected = kind.mime
+        if detected not in ALLOWED_MIMES:
+            raise MediaValidationError("O conteúdo do arquivo não corresponde a áudio ou vídeo suportado.")
+        return detected
+    # filetype não reconheceu o conteúdo: fallback apenas para formatos de áudio simples
+    # que às vezes não têm assinatura binária confiável. Nunca confia no MIME
+    # declarado para contêineres de vídeo.
+    audio_fallback_mimes = {"audio/wav", "audio/mpeg", "audio/aac", "audio/ogg"}
+    declared = declared_mime.split(";", 1)[0].lower()
+    if declared in audio_fallback_mimes and extension in {"wav", "mp3", "aac", "ogg"}:
+        return declared
+    raise MediaValidationError("O conteúdo do arquivo não corresponde a áudio ou vídeo suportado.")
 
 
 def probe_media(path: Path) -> MediaInfo:

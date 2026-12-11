@@ -325,3 +325,52 @@ Etapa 5 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
 
 ---
 
+## Etapa 6 — Segurança e validação da API (W5, W6, W7, W10)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: nenhum IP bruto armazenado, rate limit atômico, idioma validado, health sem modelo em produção e validação de conteúdo mais rígida.
+
+### O que foi feito
+1. **HMAC do IP (W5)**: nova configuração `ip_hash_secret` em `app/core/config.py`. `services/security.py` ganhou `hash_ip(ip, secret)` usando `hmac.new(secret, ip, sha256)`. `api/transcriptions.py` usa `hash_ip(client_ip(request), settings.ip_hash_secret)` no lugar de `hash_value(client_ip(...))`. `hash_value` continua sendo usado para tokens de acesso. `Settings` tem `model_validator` que lança erro em `environment="production"` se `ip_hash_secret` estiver vazio. Dev/test usam segredo vazio (permitido).
+2. **Rate limit atômico (W6)**: `enforce_rate_limit` agora usa pipeline Redis (`SET key 0 EX 3600 NX` + `INCR`) em vez de `INCR` + `EXPIRE` separados. Falha aberta quando o Redis cai, mas registra log estruturado `rate_limit_unavailable`.
+3. **Idioma (W7)**: `create_transcription` valida que `language` está em `{"auto", "pt", "en", "es", "fr", "de", "it"}`. Qualquer outro valor → 422 "Idioma não suportado."
+4. **Health (W10)**: `app/main.py::health` não devolve `whisper_model` quando `environment == "production"`. Schema `HealthOut.whisper_model` agora é opcional (`str | None = None`).
+5. **Validação de conteúdo**: `services/media.py::sniff_media` não confia mais no MIME declarado para contêineres de vídeo quando `filetype.guess` não reconhece o arquivo. Fallback aceito apenas para `wav`, `mp3`, `aac`, `ogg` (formatos de áudio simples que às vezes não têm assinatura confiável). Vídeos sem assinatura reconhecida são rejeitados.
+
+### Comandos de verificação executados e resultados
+- Backend (`backend/`, `.venv` ativo):
+  - `python -m ruff check app tests scripts` → All checks passed!
+  - `python -m pytest -q -p no:cacheprovider --basetemp="$TMPDIR/pytest-etapa6-final"` → 38 passed (30 originais + 8 novos em `tests/test_security.py`)
+- Frontend (`frontend/`):
+  - `npm run lint` (`tsc --noEmit`) → sem erros (exit 0)
+  - `npm run build` → build OK (vite 6.4.3, 4s)
+  - `npx playwright test` → 8 passed (10s)
+- Integração:
+  - `docker compose -f compose.production.yml --env-file .env.production.example config --quiet` → OK (sintaxe válida)
+  - `python scripts/check_production_env.py .env.production.example` → acusa todos os placeholders do .env.production.example, inclusive o novo `IP_HASH_SECRET` (exit 1, esperado para arquivo de exemplo)
+  - `docker compose build --no-cache backend worker` → OK
+  - `docker compose up -d` → `/api/v1/ready` HTTP 200; `/api/v1/health` devolve `{"status":"ok","gemini_available":true,"whisper_model":"small"}` (development)
+  - `python scripts/smoke_test.py http://localhost:8000 samples/curto.mp3` → OK (completed, TXT 883 B / SRT 1384 B, exclusão → 404)
+  - `docker compose down -v` → OK
+
+### Critérios de aceite da Etapa 6
+- [x] Teste (a): hash de IP muda quando o segredo muda e é estável com o mesmo segredo — passando
+- [x] Teste (b): `Settings(environment="production", ip_hash_secret="")` lança `ValueError` — passando
+- [x] Teste (c): `language="xx"` → 422 — passando
+- [x] Teste (d): `/health` em produção sem `whisper_model` — passando
+- [x] Teste (e): chave do rate limit tem TTL após a primeira requisição (fakeredis) — passando
+- [x] Testes antigos de rate limit e proxy continuam passando
+- [x] `check_production_env.py` acusa placeholders, inclusive `IP_HASH_SECRET`
+- [x] Verificação base passando.
+
+### Desvios do plano e justificativa
+- Para o teste (e) de TTL do rate limit, usei `fakeredis` (Redis em memória) em vez de um Redis real via Docker, conforme permitido pelo plano ("ou fakeredis como dependência de dev, e registre a escolha"). Adicionado a `backend/requirements-dev.txt`.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 6 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
+
+---
+
