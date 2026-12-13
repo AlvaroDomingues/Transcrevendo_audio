@@ -1,10 +1,10 @@
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
 
-from app.providers.groq import GroqProvider, GroqUnavailableError, GroqResponse, GroqSegment
+from app.providers.groq import GroqProvider, GroqResponse, GroqSegment, GroqUnavailableError
 
 
 class FakeResponse:
@@ -47,7 +47,13 @@ def _fake_post_success(monkeypatch, segments=None, language="pt"):
 def _make_temp_audio(tmp_path, name="fake.mp3"):
     """Cria um arquivo de áudio pequeno para evitar FileNotFoundError no stat()."""
     p = tmp_path / name
-    p.write_bytes(b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x44\xac\x00\x00\x88\x58\x01\x00\x02\x00\x10\x00data\x00\x00\x00\x00")
+    wav_header = (
+        b"RIFF\x24\x00\x00\x00WAVEfmt "
+        b"\x10\x00\x00\x00\x01\x00\x01\x00"
+        b"\x44\xac\x00\x00\x88\x58\x01\x00"
+        b"\x02\x00\x10\x00data\x00\x00\x00\x00"
+    )
+    p.write_bytes(wav_header)
     return p
 
 
@@ -78,7 +84,10 @@ def _fake_post_429_then_success(monkeypatch, segments=None):
                 headers={"retry-after": "0"},
                 text='{"error":"rate limit"}',
             )
-        return FakeResponse(200, {"text": " ".join(s["text"] for s in segments), "language": "pt", "segments": segments})
+        return FakeResponse(
+            200,
+            {"text": " ".join(s["text"] for s in segments), "language": "pt", "segments": segments},
+        )
 
     monkeypatch.setattr("app.providers.groq.httpx.post", fake_post)
     return calls

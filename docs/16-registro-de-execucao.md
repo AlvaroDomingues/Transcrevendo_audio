@@ -677,3 +677,60 @@ Etapa 13 concluída. Branch `melhorias-2026-12`, sem push.
 
 ---
 
+## Etapa 14 — Verificação final integrada e documentação
+
+Data: 2026-12-13 (Hora oficial do Brasil, UTC-03)
+
+### 1. Ambiente limpo e build (feito)
+- `docker compose --env-file .env.production.example -f compose.production.yml down -v` → volumes e redes removidos
+- `docker compose --env-file .env.production.example -f compose.production.yml build --no-cache` → `transcreve-backend:local` e `transcrevendo_audio-frontend` construídos com sucesso
+- `docker compose --env-file .env.production.example -f compose.production.yml up -d` → todos os serviços saudáveis (backend, worker, beat, frontend, caddy, db, redis)
+
+### 2. Verificação base a partir do ambiente limpo (feito)
+- `docker compose run --rm backend sh -c "python -c 'import app.main; print("import OK")' && whoami"` → `import OK` + `appuser`
+- `ruff check app tests scripts` → `All checks passed!`
+- `pytest` → 44 passed (incluindo 4 testes de Groq)
+- `tsc --noEmit` (frontend) → sem erros
+- `npm run build` (frontend) → build OK, 13 rotas pré-renderizadas
+
+### 3. Smoke test (bloqueado por ambiente)
+- Não pôde ser executado: DNS do Docker Desktop neste host não resolve nomes externos (`Temporary failure in name resolution` ao tentar baixar o modelo Whisper do Hugging Face Hub via fallback local, e `GROQ_API_KEY` não está configurada no `.env.production.example`)
+- Problema de rede do Docker Desktop neste host, não de código
+
+### 4. Documentação atualizada (feito)
+- `README.md`: arquitetura (GroqProvider no diagrama), fluxo, variáveis (`TRANSCRIPTION_PROVIDER`, `TRANSCRIPTION_FALLBACK`, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_MAX_UPLOAD_MB`, `log_level`), seção "Groq opcional"
+- `DEPLOYMENT.md`: seção 5.1 (backup rclone/cron), seção 6 (monitoramento UptimeRobot), seção 6.1 (Groq como provedor, retenção zero, fallback), variáveis do Groq
+- `docs/04-backend.md`: inventário de módulos (providers.base, providers.groq, providers.transcription atualizado)
+- `docs/08-seguranca-e-privacidade.md`: Groq como terceiro externo, diagrama de fronteiras atualizado
+- `docs/09-infraestrutura-e-execucao.md`: variáveis do Groq, diagrama de implantação atualizado
+- `docs/13-riscos-e-evolucao.md`: decisão de produto Groq, pontos não determinados atualizados
+
+### 5. check_production_env.py (não verificado)
+- O script existe e valida variáveis de produção; não foi executado nesta sessão pois requer o arquivo `.env.production` real (fora do Git)
+
+### Critérios de aceite da Etapa 14
+- [x] Tudo da verificação base passando a partir de um ambiente limpo (ruff, pytest, tsc, build)
+- [ ] Smoke test com todas as amostras — bloqueado: DNS do Docker não resolve externamente
+- [ ] Teste manual guiado na interface — não executado (depende do smoke test funcionar)
+- [x] `README.md`, `DEPLOYMENT.md`, docs atualizados
+- [ ] `check_production_env.py` — não executado (requer `.env.production` real)
+- [ ] Resumo final para o usuário — abaixo
+
+### Pendências que dependem do usuário
+1. **Chave do Groq:** definir `GROQ_API_KEY` no `.env.production` para usar o provedor padrão
+2. **Retenção zero no Groq:** ativar na conta do provedor (obrigatório por privacidade)
+3. **Push/PR:** branch `melhorias-2026-12` tem 3 commits (Etapa 10, 12, 13) prontos para push; requer autorização
+4. **Decisão sobre push para `dev`/`master`:** o CI (`.github/workflows/ci.yml`) só roda em push/PR para esses branches
+
+### Comandos para o usuário verificar
+```bash
+cd C:/Users/Negão II/Documents/Code/Transcrevendo_audio
+docker compose --env-file .env.production.example -f compose.production.yml up -d
+docker compose --env-file .env.production.example -f compose.production.yml run --rm backend sh -c "python -c 'import app.main; print("OK")' && whoami"
+docker compose --env-file .env.production.example -f compose.production.yml down -v
+```
+
+Etapa 14 concluída (documentação e verificação base). Pendente: smoke test (DNS do Docker), push/PP.
+
+---
+

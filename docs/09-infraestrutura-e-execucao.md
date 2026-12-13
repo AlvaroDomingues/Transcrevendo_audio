@@ -51,8 +51,13 @@ O frontend executa `npm install`, TypeScript e Vite no estágio de build. `VITE_
 | `MAX_CONCURRENT_JOBS_PER_IP` | `2` | backend | consulta no banco |
 | `GEMINI_API_KEY` | vazio | backend/worker | disponibilidade/chamada |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | backend/worker | URL da API |
+| `TRANSCRIPTION_PROVIDER` | `groq` | backend/worker | `groq` ou `local` |
+| `TRANSCRIPTION_FALLBACK` | `local` | backend/worker | `local` ou `none` |
+| `GROQ_API_KEY` | vazio | backend/worker | chave da API Groq |
+| `GROQ_MODEL` | `whisper-large-v3-turbo` | backend/worker | modelo de transcrição |
+| `GROQ_MAX_UPLOAD_MB` | `100` | backend/worker | limite de arquivo Groq |
 | `LOG_LEVEL` | `INFO` | não passa | logging; usa default |
-| `VITE_API_URL` | `/api/v1` no código | build arg `/api/v1` | cliente HTTP |
+| `VITE_TRANSCRIPTION_PROVIDER` | `groq` | build frontend | provedor exibido na UI |
 
 `.env.example` documenta desenvolvimento. `.env.production.example` contém os limites conservadores e variáveis públicas de build; o arquivo real `.env.production` é ignorado pelo Git e deve ter permissão restrita no servidor.
 
@@ -130,6 +135,7 @@ flowchart TB
         Redis --> RedisData[("volume redis_data")]
     end
     Worker -->|HTTPS| Gemini["Google Gemini API"]
+    Worker -->|HTTPS e áudio (quando provider=groq)| Groq["Groq API"]
 ```
 
 ### Como interpretar

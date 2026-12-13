@@ -10,6 +10,7 @@
 - Não há cadastro, nome ou e-mail no modelo.
 - Serialização pública exclui hashes, `stored_filename` e IDs internos do resultado.
 - Gemini só recebe `raw_text` após POST explícito; mídia não participa.
+- Groq recebe áudio para transcrição quando `TRANSCRIPTION_PROVIDER=groq`; mídia sai do servidor (EUA). Ative retenção zero na conta do provedor.
 
 ### Upload e mídia
 
@@ -104,6 +105,7 @@ flowchart LR
     end
     subgraph External["Terceiro externo"]
         Gemini["Google Gemini API"]
+        Groq["Groq API (áudio para transcrição)"]
     end
     Browser --> Network
     Network --> Proxy
@@ -115,6 +117,7 @@ flowchart LR
     Worker --> DB
     Worker --> Storage
     Worker -->|HTTPS e somente texto| Gemini
+    Worker -->|HTTPS e áudio (quando provider=groq)| Groq
 ```
 
 ### Como interpretar
