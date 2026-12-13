@@ -1,5 +1,5 @@
-import { useEffect } from "react";
-import { FileAudio2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { FileAudio2, Menu, X } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { guidesBySlug } from "../lib/guides";
 import { publicConfig } from "../lib/publicConfig";
@@ -61,6 +61,72 @@ function RouteMetadata() {
 }
 
 export function Layout() {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const { pathname } = useLocation();
+
+  // Fecha o menu ao trocar de rota
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [pathname]);
+
+  // Fecha com Esc e clique fora
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    const handleClick = (event: MouseEvent) => {
+      if (
+        menuButtonRef.current &&
+        !menuButtonRef.current.contains(event.target as Node)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener("keydown", handleKey);
+    document.addEventListener("mousedown", handleClick);
+    return () => {
+      document.removeEventListener("keydown", handleKey);
+      document.removeEventListener("mousedown", handleClick);
+    };
+  }, [menuOpen]);
+
+  const navLinks = (
+    <>
+      <a
+        href="/#como-funciona"
+        className="block py-2 text-sm font-semibold text-slate-600 hover:text-cobalt"
+        onClick={() => setMenuOpen(false)}
+      >
+        Como funciona
+      </a>
+      <NavLink
+        className={({ isActive }) =>
+          `block py-2 text-sm font-semibold transition ${isActive ? "text-cobalt" : "text-slate-600"}`}
+        to="/guias"
+        onClick={() => setMenuOpen(false)}
+      >
+        Guias
+      </NavLink>
+      <NavLink
+        className={({ isActive }) =>
+          `block py-2 text-sm font-semibold transition ${isActive ? "text-cobalt" : "text-slate-600"}`}
+        to="/privacidade"
+        onClick={() => setMenuOpen(false)}
+      >
+        Privacidade
+      </NavLink>
+      <a
+        href="/#faq"
+        className="block py-2 text-sm font-semibold text-slate-600 hover:text-cobalt"
+        onClick={() => setMenuOpen(false)}
+      >
+        FAQ
+      </a>
+    </>
+  );
+
   return (
     <div className="flex min-h-screen flex-col bg-white">
       <RouteMetadata />
@@ -87,7 +153,33 @@ export function Layout() {
               FAQ
             </a>
           </nav>
+          <button
+            ref={menuButtonRef}
+            className="sm:hidden inline-flex items-center justify-center rounded-lg border border-line bg-white px-3 text-slate-600 hover:bg-blue-50"
+            aria-label="Abrir menu"
+            aria-expanded={menuOpen}
+            aria-controls="mobile-menu"
+            onClick={() => setMenuOpen((prev) => {
+              const next = !prev;
+              if (next) menuButtonRef.current?.focus();
+              return next;
+            })}
+          >
+            {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
+          </button>
         </div>
+        {menuOpen && (
+          <div
+            id="mobile-menu"
+            className="sm:hidden border-b border-line bg-white"
+            role="navigation"
+            aria-label="Menu mobile"
+          >
+            <div className="shell px-4 py-4 space-y-1">
+              {navLinks}
+            </div>
+          </div>
+        )}
       </header>
       <main className="flex-1">
         <Outlet />

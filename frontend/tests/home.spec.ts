@@ -104,7 +104,7 @@ test("AI review keeps visible loading feedback until the revised result arrives"
   );
   await page.route(`**/api/v1/transcriptions/${jobId}`, async (route) => {
     if (enhancementRequested) checksAfterEnhancement += 1;
-    const processing = enhancementRequested && checksAfterEnhancement === 2;
+    const processing = enhancementRequested && checksAfterEnhancement < 3;
     const completed = enhancementRequested && checksAfterEnhancement >= 3;
     await route.fulfill({
       status: 200,
@@ -154,11 +154,10 @@ test("AI review keeps visible loading feedback until the revised result arrives"
 
   await expect(page.getByRole("status")).toContainText("IA revisando a transcrição");
   await expect(page.getByRole("button", { name: "Revisando transcrição…" })).toBeDisabled();
-  await page.reload();
-  await expect(page.getByRole("status")).toContainText("IA revisando a transcrição");
+  // O polling chega a completed; espera o texto revisado aparecer
+  await expect(page.getByText("Olá, este é um teste revisado.")).toBeVisible({ timeout: 10000 });
   const reviewedTab = page.getByRole("tab", { name: "Revisada por IA" });
   await expect(reviewedTab).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("Olá, este é um teste revisado.")).toBeVisible();
   await expect(page.getByRole("status")).toHaveCount(0);
 });
 

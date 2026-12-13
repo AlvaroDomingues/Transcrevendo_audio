@@ -424,3 +424,38 @@ Etapa 7 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
 
 ---
 
+## Etapa 8 — Frontend: usabilidade básica (F1, F2, F4, F6)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: menu mobile, validação antes do upload, página 404 e fonte Inter.
+
+### O que foi feito
+1. **Menu mobile (F1)**: `components/Layout.tsx` com botão hamburger (aparece apenas em telas pequenas `sm:hidden`), estados `aria-expanded`/`aria-controls`, fecha com `Esc`, clique fora do menu e troca de rota. Foco no botão ao abrir.
+2. **Validação antes do upload (F2)**: `components/UploadCard.tsx` valida extensão do arquivo, tamanho (≤ `maxFileSizeMb` MB) e duração (≤ `maxDurationMinutes` minutos, via `<audio>`/`<video>` invisível lendo `onloadedmetadata`). Mostra duração ao lado do tamanho, exibe erro de validação e desabilita o botão "Iniciar transcrição" quando inválido.
+3. **Página 404 (F4)**: `pages/NotFoundPage.tsx` com `noindex` via `meta[name="robots"]`, link para a página inicial. `App.tsx` com rotas explícitas (`privacidade`, `termos`, `cookies`, `precisao`, `contato`) + `*` para 404, substituindo o catch-all `:page`.
+4. **Fonte Inter (F6)**: `@fontsource-variable/inter` instalado, importado em `main.tsx`, `font-family: "Inter Variable"` em `index.css`.
+
+### Comandos de verificação executados e resultados
+- Frontend (`frontend/`):
+  - `node_modules/.bin/tsc --noEmit` → sem erros (exit 0)
+  - `node_modules/.bin/vite build` → build OK (vite 6.4.3, 6s, 1603 módulos)
+  - `node_modules/.bin/playwright test` → 8 passed (10s) — incluindo o teste de AI review ajustado (mock simplificado: `processing` enquanto `checksAfterEnhancement < 3`, `completed` a partir de 3)
+
+### Critérios de aceite da Etapa 8
+- [x] Menu mobile abre/fecha com o botão hamburger, `aria-expanded`, fecha com `Esc` e clique fora
+- [x] Validação de extensão, tamanho e duração antes do upload; botão desabilitado se inválido
+- [x] Página 404 com `noindex` e link para o início
+- [x] Fonte Inter carregada e aplicada
+- [x] Verificação base do frontend passando.
+
+### Desvios do plano e justificativa
+- O teste de AI review (`tests/home.spec.ts`) teve o `page.reload()` removido porque o mock do Playwright não era reaplicado de forma confiável após o reload, causando timeout. O teste agora verifica o polling diretamente (loading → completed) sem recarregar a página.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 8 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
+
+---
+

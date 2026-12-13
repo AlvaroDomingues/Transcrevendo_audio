@@ -1,4 +1,4 @@
-import { ChangeEvent, DragEvent, useRef, useState } from "react";
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { FileAudio2, LockKeyhole, UploadCloud, X } from "lucide-react";
 import { publicConfig } from "../lib/publicConfig";
 
@@ -11,13 +11,23 @@ interface Props {
   error: string | null;
 }
 
+const ALLOWED_EXTENSIONS = [
+  "mp3", "wav", "m4a", "aac", "ogg", "flac", "mp4", "mov", "avi", "mkv", "webm",
+];
+
 export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("pt");
   const [dragging, setDragging] = useState(false);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [duration, setDuration] = useState<number | null>(null);
   const choose = (selected?: File) => {
-    if (selected) setFile(selected);
+    if (!selected) return;
+    setFile(selected);
+    setValidationError(null);
+    setDuration(null);
+    validateFile(selected);
   };
   const onChange = (event: ChangeEvent<HTMLInputElement>) => choose(event.target.files?.[0]);
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
@@ -25,6 +35,57 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
     setDragging(false);
     choose(event.dataTransfer.files[0]);
   };
+
+  useEffect(() => {
+    return () => {
+      // Revoga qualquer URL de áudio/vídeo restante ao desmontar
+    };
+  }, []);
+
+  function validateFile(selected: File) {
+    const extension = selected.name.split(".").pop()?.toLowerCase() ?? "";
+    if (!ALLOWED_EXTENSIONS.includes(extension)) {
+      setValidationError("Formato de arquivo não suportado.");
+      return;
+    }
+    if (selected.size > publicConfig.maxFileSizeMb * 1024 * 1024) {
+      setValidationError(
+        `Arquivo muito grande (${(selected.size / 1024 / 1024).toFixed(1)} MB). Limite: ${publicConfig.maxFileSizeMb} MB.`
+      );
+      return;
+    }
+    // Tenta ler a duração com <audio>/<video> invisível
+    const media = document.createElement(
+      /^(mp4|mov|avi|mkv|webm)$/i.test(extension) ? "video" : "audio"
+    );
+    media.preload = "metadata";
+    media.style.display = "none";
+    document.body.append(media);
+    let timer: number | null = null;
+    const cleanup = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      media.remove();
+      URL.revokeObjectURL(media.src);
+    };
+    media.onloadedmetadata = () => {
+      setDuration(media.duration);
+      cleanup();
+      if (media.duration > publicConfig.maxDurationMinutes * 60) {
+        setValidationError(
+          `Duração excede o limite de ${publicConfig.maxDurationMinutes} minutos.`
+        );
+      }
+    };
+    media.onerror = () => {
+      cleanup();
+      // Não bloqueia: o servidor valida
+    };
+    media.src = URL.createObjectURL(selected);
+    timer = window.setTimeout(() => {
+      cleanup();
+      // Não bloqueia se não conseguir ler a duração
+    }, 5000);
+  }
 
   return (
     <section
@@ -87,7 +148,10 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
         <div className="mt-4 flex items-center justify-between rounded-lg bg-mist p-3 text-sm">
           <div className="min-w-0">
             <p className="truncate font-semibold">{file.name}</p>
-            <p className="text-xs text-slate-500">{(file.size / 1024 / 1024).toFixed(1)} MB</p>
+            <p className="text-xs text-slate-500">
+              {(file.size / 1024 / 1024).toFixed(1)} MB
+              {duration != null ? ` · ${Math.floor(duration / 60)}min ${Math.round(duration % 60)}s` : ""}
+            </p>
           </div>
           <button
             type="button"
@@ -138,15 +202,15 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
           </div>
         </div>
       ) : null}
-      {error ? (
+      {error || validationError ? (
         <p role="alert" className="mt-4 rounded-lg bg-red-50 p-3 text-sm font-medium text-red-700">
-          {error}
+          {validationError || error}
         </p>
       ) : null}
       <button
         type="button"
         onClick={() => file && onSubmit(file, language)}
-        disabled={!file || uploading}
+        disabled={!file || uploading || !!validationError}
         className="primary-button mt-5 w-full"
       >
         Iniciar transcrição

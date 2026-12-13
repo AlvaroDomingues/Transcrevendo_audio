@@ -5,6 +5,7 @@ import { GuidePage, GuidesIndexPage } from "./pages/GuidePage";
 import { LegalPage } from "./pages/LegalPage";
 import { ProcessingPage } from "./pages/ProcessingPage";
 import { ResultPage } from "./pages/ResultPage";
+import { NotFoundPage } from "./pages/NotFoundPage";
 
 const router = createBrowserRouter([
   {
@@ -16,7 +17,12 @@ const router = createBrowserRouter([
       { path: "resultado/:id", element: <ResultPage /> },
       { path: "guias", element: <GuidesIndexPage /> },
       { path: "guias/:slug", element: <GuidePage /> },
-      { path: ":page", element: <LegalPage /> },
+      { path: "privacidade", element: <LegalPage /> },
+      { path: "termos", element: <LegalPage /> },
+      { path: "cookies", element: <LegalPage /> },
+      { path: "precisao", element: <LegalPage /> },
+      { path: "contato", element: <LegalPage /> },
+      { path: "*", element: <NotFoundPage /> },
     ],
   },
 ]);

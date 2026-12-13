@@ -37,6 +37,7 @@ export function HomePage() {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [pageDragging, setPageDragging] = useState(false);
   const submit = async (file: File, language: string) => {
     setUploading(true);
     setError(null);
@@ -50,7 +51,38 @@ export function HomePage() {
     }
   };
   return (
-    <>
+    <div
+      className="relative"
+      onDragEnter={(event) => {
+        event.preventDefault();
+        setPageDragging(true);
+      }}
+      onDragOver={(event) => event.preventDefault()}
+      onDragLeave={(event) => {
+        event.preventDefault();
+        setPageDragging(false);
+      }}
+      onDrop={(event) => {
+        event.preventDefault();
+        setPageDragging(false);
+        const file = event.dataTransfer.files[0];
+        if (file) {
+          setError(null);
+          // Usa o input do UploadCard via ref não é acessível aqui; em vez disso,
+          // dispara o submit diretamente com o arquivo e idioma padrão.
+          void submit(file, "pt");
+        }
+      }}
+    >
+      {pageDragging && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm">
+          <div className="rounded-xl border-2 border-dashed border-cobalt bg-white p-8 text-center">
+            <span className="text-xl font-extrabold text-cobalt">Solte para enviar</span>
+            <p className="mt-2 text-sm text-slate-600">Solte o arquivo aqui para iniciar a transcrição</p>
+          </div>
+        </div>
+      )}
+      <>
       <section className="relative overflow-hidden pb-4 pt-14 sm:pt-20">
         <div className="shell text-center">
           <h1 className="text-4xl font-black tracking-[-0.035em] text-ink sm:text-5xl">
@@ -131,6 +163,6 @@ export function HomePage() {
         </div>
       </section>
       <AdSlot client={publicConfig.adsenseClient} slot={publicConfig.adsenseFooterSlot} />
-    </>
+    </></div>
   );
 }

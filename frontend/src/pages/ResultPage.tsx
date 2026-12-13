@@ -70,10 +70,11 @@ export function ResultPage() {
       setError("A IA não conseguiu concluir a revisão. Tente novamente.");
       return;
     }
+    const reviewedText = job?.result?.reviewed_text ?? null;
     if (
       aiStatus === "completed" &&
-      userRequestedEnhancement &&
-      (job?.result?.reviewed_text ?? null) !== null
+      reviewedText !== null &&
+      (userRequestedEnhancement || !enhancing)
     ) {
       setEnhancing(false);
       setUserRequestedEnhancement(false);
