@@ -1,0 +1,1 @@
+{"@context":"https://schema.org","@type":"WebApplication","name":"Transcreve","url":"__PUBLIC_URL__/","applicationCategory":"UtilitiesApplication","operatingSystem":"Web","offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}}

@@ -1,7 +1,6 @@
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { FileAudio2, LockKeyhole, UploadCloud, X } from "lucide-react";
 import { publicConfig } from "../lib/publicConfig";
-import { extractAudioFromVideo } from "../lib/ffmpegBrowser";
 
 const accept = ".mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.avi,.mkv,.webm";
 
@@ -104,6 +103,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
     setExtracting(true);
     setExtractProgress(0);
     try {
+      const { extractAudioFromVideo } = await import("../lib/ffmpegBrowser");
       const extracted = await extractAudioFromVideo(selected, (pct) => setExtractProgress(pct));
       return extracted;
     } finally {
