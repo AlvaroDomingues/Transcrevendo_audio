@@ -121,7 +121,38 @@ docker compose --env-file .env.production -f compose.production.yml up -d
 
 Também preserve `.env.production` em um cofre de secrets. Não o coloque no Git nem dentro de um backup público.
 
-## 6. Atualização e rollback
+## 5.1. Backup externo com rclone (opcional)
+
+O script `scripts/backup-postgres.sh` aceita o envio opcional para storage externo via `rclone`. Defina `BACKUP_RCLONE_REMOTE` com um remoto do rclone já configurado (ex.: `hetzner-sftp:backups` ou `b2:transcreve-backups`) e as credenciais ficarão fora do repositório:
+
+```bash
+BACKUP_RCLONE_REMOTE=hetzner-sftp:backups sh scripts/backup-postgres.sh .env.production backups
+```
+
+O remoto pode ser configurado para Hetzner Storage Box (SFTP), Backblaze B2, S3 ou qualquer destino suportado pelo rclone. Nunca escreva chaves de acesso no script nem no repositório.
+
+Agende pelo menos diariamente com `cron`:
+
+```cron
+0 3 * * * /caminho/para/transcrevendo_audio/scripts/backup-postgres.sh /caminho/para/.env.production /caminho/para/backups >> /var/log/transcreve-backup.log 2>&1
+```
+
+Mantenha também uma cópia local dos últimos 7 dumps (`BACKUP_KEEP=7`, padrão) antes de enviar para o destino externo.
+
+## 6. Monitoramento
+
+Configure um serviço externo de monitoramento (UptimeRobot ou similar) apontando para:
+
+- `https://SEU_DOMINIO/` — disponibilidade da home (frontend)
+- `https://SEU_DOMINIO/api/v1/health` — health da API
+
+O `docker compose logs` também expõe saúde do sistema via `reconcile_jobs`, que loga a cada 10 minutos o tamanho da fila Redis (`LLEN celery`) e o uso de disco do storage (`storage_used_bytes` / `storage_free_bytes`). Acompanhe com:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yml logs worker
+```
+
+## 7. Atualização e rollback
 
 Antes de atualizar:
 

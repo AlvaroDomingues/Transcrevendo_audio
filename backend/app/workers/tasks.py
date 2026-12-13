@@ -1,3 +1,4 @@
+import shutil
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
@@ -5,8 +6,10 @@ from pathlib import Path
 
 import structlog
 from celery.exceptions import SoftTimeLimitExceeded
+from redis import Redis
 from sqlalchemy import select
 
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import JobStatus, TranscriptionJob, TranscriptionResult
 from app.providers.gemini import GeminiUnavailableError, gemini
@@ -20,6 +23,7 @@ from app.workers.celery_app import (
     celery_app,
 )
 
+redis_client = Redis.from_url(settings.redis_url, decode_responses=True)
 logger = structlog.get_logger()
 
 
@@ -219,6 +223,21 @@ def reconcile_jobs() -> dict[str, int]:
     orphan_files_removed = 0
     workdirs_removed = 0
 
+    queue_length = 0
+    try:
+        queue_length = redis_client.llen("celery")
+    except Exception:
+        pass
+
+    storage_used = 0
+    storage_free = 0
+    try:
+        usage = shutil.disk_usage(str(storage.root))
+        storage_used = usage.used
+        storage_free = usage.free
+    except Exception:
+        pass
+
     with SessionLocal() as db:
         stuck_jobs = db.scalars(
             select(TranscriptionJob).where(
@@ -276,9 +295,15 @@ def reconcile_jobs() -> dict[str, int]:
         jobs_marked_failed=jobs_marked_failed,
         orphan_files_removed=orphan_files_removed,
         workdirs_removed=workdirs_removed,
+        queue_length=queue_length,
+        storage_used_bytes=storage_used,
+        storage_free_bytes=storage_free,
     )
     return {
         "jobs_marked_failed": jobs_marked_failed,
         "orphan_files_removed": orphan_files_removed,
         "workdirs_removed": workdirs_removed,
+        "queue_length": queue_length,
+        "storage_used_bytes": storage_used,
+        "storage_free_bytes": storage_free,
     }

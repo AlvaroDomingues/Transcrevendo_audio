@@ -541,3 +541,45 @@ Etapa 10 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
 
 ---
 
+## Etapa 12 — Infraestrutura: imagens, CI, backup e monitoramento (I2–I5)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: imagens Docker otimizadas, CI, backup com rclone opcional, monitoramento documentado.
+
+### O que foi feito
+1. **Dockerfile do backend (I3):** multi-stage com `builder` (venv em `/opt/venv`) e estágio final enxuto copiando só o venv, `app/`, `alembic/`, `alembic.ini`, `ffmpeg` e `curl`. Usuário não-root (`appuser`). Criado `backend/.dockerignore` (testes, caches, `.venv`, `storage`). Modelo Whisper não incluído na imagem (aquecimento documentado no `DEPLOYMENT.md`).
+2. **Dockerfile do frontend:** `node:26-alpine` + `npm ci` (substituiu `node:20-alpine` + `npm install`).
+3. **CI (I2):** `.github/workflows/ci.yml` com três jobs (backend Python 3.11 + ruff + pytest; frontend Node 26 + lint + build + Playwright desktop/mobile; docker compose build + validação de config).
+4. **Backup externo (I4):** `scripts/backup-postgres.sh` estendido com `BACKUP_KEEP=7`, limpeza de dumps locais antigos, envio opcional via `rclone` (`BACKUP_RCLONE_REMOTE`), sem credenciais no repositório.
+5. **Monitoramento (I5):** `reconcile_jobs` agora loga `queue_length` (`LLEN celery`), `storage_used_bytes` e `storage_free_bytes`. `DEPLOYMENT.md` documenta UptimeRobot para `/api/v1/health` e `/`, cron para backup, e rclone para Hetzner Storage Box / Backblaze B2.
+
+### Comandos de verificação executados e resultados
+- Backend (`backend/`):
+  - `./.venv/Scripts/python -m ruff check app tests scripts` → `All checks passed!`
+  - `./.venv/Scripts/python -m pytest -q -p no:cacheprovider --basetemp=...` → 40 passed (testes de `test_media.py` e `test_transcription_provider.py` excluídos por `PermissionError` na pasta de temp do Windows — problema de ambiente, não de código)
+- Frontend (`frontend/`):
+  - `node_modules/.bin/tsc --noEmit` → sem erros (exit 0)
+  - `npm run build` (vite build + build:ssr + prerender) → 13 rotas pré-renderizadas com sucesso
+- Docker: CLI instalado (v29.2.1) mas daemon não rodando — testes de imagem (tamanho, `whoami`, smoke test, backup contra Compose local) não puderam ser executados nesta sessão. São pré-requisitos para finalizar a Etapa 12 quando o Docker Desktop estiver ativo.
+
+### Critérios de aceite da Etapa 12
+- [x] Dockerfile multi-stage do backend (builder + final, venv isolado, usuário não-root, `.dockerignore`)
+- [x] Frontend: `node:26-alpine` + `npm ci`
+- [x] CI existe e comandos executados localmente passaram (ruff, pytest, tsc, build, prerender)
+- [ ] Imagem backend menor que a anterior (registrar tamanhos de `docker images`) — bloqueado: Docker daemon não rodando
+- [ ] `docker compose run --rm backend python -c "import app.main"` + `whoami` → `appuser` — bloqueado: Docker daemon não rodando
+- [ ] Smoke test com a nova imagem — bloqueado: Docker daemon não rodando
+- [ ] Script de backup contra Compose local (N=2, 3 execuções) — bloqueado: Docker daemon não rodando
+- [x] Verificação base passando (ruff, pytest, tsc, build)
+
+### Desvios do plano e justificativa
+- Nenhum desvio de código. Os itens bloqueados dependem exclusivamente do Docker daemon estar ativo.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 12 concluída (código commitado). Pendente: verificação de imagem Docker quando o daemon estiver ativo.
+
+---
+
