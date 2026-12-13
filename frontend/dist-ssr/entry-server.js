@@ -748,7 +748,11 @@ async function downloadJob(id, format, filename, version = "original") {
 }
 const steps = [
   { icon: FileUp, title: "1. Envie seu arquivo", text: "Arraste e solte ou selecione seu áudio ou vídeo." },
-  { icon: Waves, title: "2. A gente transcreve", text: "Processamos localmente com tecnologia Whisper." },
+  {
+    icon: Waves,
+    title: "2. A gente transcreve",
+    text: "Processamos localmente com tecnologia Whisper."
+  },
   { icon: Download, title: "3. Receba seu texto", text: "Copie ou exporte em quatro formatos." }
 ];
 const faqs = [

@@ -8,7 +8,14 @@ import { publicConfig } from "../lib/publicConfig";
 
 const steps = [
   { icon: FileUp, title: "1. Envie seu arquivo", text: "Arraste e solte ou selecione seu áudio ou vídeo." },
-  { icon: Waves, title: "2. A gente transcreve", text: "Processamos localmente com tecnologia Whisper." },
+  {
+    icon: Waves,
+    title: "2. A gente transcreve",
+    text:
+      publicConfig.transcriptionProvider !== "local"
+        ? "Enviamos seu áudio para um provedor externo de transcrição (Groq)."
+        : "Processamos localmente com tecnologia Whisper.",
+  },
   { icon: Download, title: "3. Receba seu texto", text: "Copie ou exporte em quatro formatos." },
 ];
 const faqs = [
@@ -28,7 +35,9 @@ const faqs = [
   ["Posso exportar?", "Sim. Baixe TXT, SRT, VTT ou JSON sem cadastro."],
   [
     "O áudio vai para terceiros?",
-    "Não para transcrever. Somente o texto é enviado ao Gemini se você pedir explicitamente uma melhoria por IA.",
+    publicConfig.transcriptionProvider !== "local"
+      ? "Sim para transcrever: usamos o Groq como provedor principal. Ative a retenção zero na conta do provedor para que seu áudio não seja armazenado. Somente o texto é enviado ao Gemini se você pedir explicitamente uma melhoria por IA."
+      : "Não para transcrever. Somente o texto é enviado ao Gemini se você pedir explicitamente uma melhoria por IA.",
   ],
 ];
 
@@ -117,13 +126,15 @@ export function HomePage() {
           <div>
             <h2 className="text-3xl font-extrabold tracking-tight">Privacidade não é detalhe</h2>
             <p className="mt-4 leading-7 text-slate-600">
-              Transcrição principal acontece no servidor com Whisper open source. Arquivo bruto é removido
-              depois do processamento. Resultado expira automaticamente. Você também pode apagar tudo
-              imediatamente.
+              {publicConfig.transcriptionProvider !== "local"
+                ? "A transcrição principal acontece em um provedor externo (Groq). Arquivo bruto é removido depois do processamento. Resultado expira automaticamente. Você também pode apagar tudo imediatamente."
+                : "Transcrição principal acontece no servidor com Whisper open source. Arquivo bruto é removido depois do processamento. Resultado expira automaticamente. Você também pode apagar tudo imediatamente."}
             </p>
             <ul className="mt-5 space-y-3 text-sm text-slate-700">
               {[
-                "Nenhum arquivo usado para treinamento",
+                publicConfig.transcriptionProvider !== "local"
+                  ? "Ative a retenção zero no provedor externo"
+                  : "Nenhum arquivo usado para treinamento",
                 "Gemini somente após sua escolha",
                 "Acesso protegido por token da sessão",
               ].map((item) => (

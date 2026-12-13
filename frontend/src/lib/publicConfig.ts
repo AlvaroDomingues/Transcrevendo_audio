@@ -12,4 +12,5 @@ export const publicConfig = {
   adsenseClient: import.meta.env.VITE_ADSENSE_CLIENT || "",
   adsenseHomeSlot: import.meta.env.VITE_ADSENSE_HOME_SLOT || "",
   adsenseFooterSlot: import.meta.env.VITE_ADSENSE_FOOTER_SLOT || "",
+  transcriptionProvider: import.meta.env.VITE_TRANSCRIPTION_PROVIDER || "local",
 };

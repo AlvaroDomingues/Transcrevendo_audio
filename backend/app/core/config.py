@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     max_concurrent_jobs_per_ip: int = Field(2, ge=1, le=10)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.1-flash-lite"
+    transcription_provider: Literal["local", "groq"] = "groq"
+    transcription_fallback: Literal["none", "local"] = "local"
+    groq_api_key: str = ""
+    groq_model: str = "whisper-large-v3-turbo"
+    groq_max_upload_mb: int = Field(100, ge=1, le=1024)
     log_level: str = "INFO"
 
     @property

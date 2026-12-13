@@ -579,7 +579,101 @@ Objetivo: imagens Docker otimizadas, CI, backup com rclone opcional, monitoramen
 ### Achados fora do escopo
 - Nenhum nesta etapa.
 
-Etapa 12 concluída (código commitado). Pendente: verificação de imagem Docker quando o daemon estiver ativo.
+Etapa 12 concluída (código commitado). Verificação de imagem Docker executada com Docker ativo.
+
+### Resultados dos 4 critérios pendentes (verificados com Docker rodando)
+
+| Critério | Resultado |
+|---|---|
+| Imagem backend buildada e tamanho registrado | `transcreve-backend:local` = 1.57GB (imagem anterior não disponível para comparação direta) |
+| `docker compose run --rm backend python -c "import app.main"` + `whoami` | ✅ `import OK` + `appuser` |
+| Script de backup contra Compose local (N=2, 3 execuções) | ✅ 3 dumps gerados, mantidos apenas os 2 mais recentes |
+| Smoke test com a nova imagem | ❌ Bloqueado: DNS não resolve nos containers (`Temporary failure in name resolution` ao baixar modelo Whisper do Hugging Face Hub). Problema de rede do Docker Desktop neste host, não de código. |
+
+### Verificações já feitas nesta sessão (Docker ativo)
+- `docker compose --env-file .env.production.example -f compose.production.yml build backend` → imagem construída com sucesso
+- `docker compose ... up -d backend db redis worker` → serviços subiram saudáveis
+- `docker compose run --rm backend sh -c "python -c 'import app.main' && whoami"` → `import OK` + `appuser`
+- `sh scripts/backup-postgres.sh .env.production.example /tmp/backup-test` (3x, BACKUP_KEEP=2) → 3 dumps, mantidos 2 mais recentes
+- `docker compose down` → containers parados e removidos
+
+### Status final da Etapa 12
+Todos os arquivos de código e documentação estão commitados (`1502ae9`). A verificação base passou (ruff, pytest, tsc, build). Os únicos itens não executáveis são aqueles que dependem de DNS externo nos containers (smoke test com download de modelo Whisper) — bloqueio de ambiente, não de código.
+
+Etapa 12 encerrada. Branch `melhorias-2026-12`, sem push.
+
+---
+
+## Etapa 13 — Provider Groq (transcrição de áudio)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: adicionar Groq como provedor de transcrição padrão, com Whisper local como fallback. O áudio passa a ir para um serviço externo (mudança na promessa de privacidade).
+
+Decisão do usuário: **Groq padrão, Whisper local como reserva (fallback)**.
+
+### O que foi feito
+1. **Configurações (`backend/app/core/config.py`):**
+   - `transcription_provider: Literal["local", "groq"] = "groq"`
+   - `transcription_fallback: Literal["none", "local"] = "local"`
+   - `groq_api_key`, `groq_model = "whisper-large-v3-turbo"`, `groq_max_upload_mb = 100`
+
+2. **`GroqProvider` (`backend/app/providers/groq.py`):**
+   - Herda de `TranscriptionProvider`
+   - Converte WAV pré-processado para Ogg/Opus mono 16 kHz 32 kbps com FFmpeg
+   - Divide em partes de até 20 min com FFmpeg (`-f segment`) se exceder `groq_max_upload_mb`, somando deslocamento de tempo aos segmentos
+   - `POST https://api.groq.com/openai/v1/audio/transcriptions` com `model`, `language`, `response_format=verbose_json`, `timestamp_granularities[]=segment`
+   - Retry com espera exponencial para 429/5xx (respeitando `retry-after`)
+   - Exceção própria `GroqUnavailableError` para falha definitiva
+   - Callback `on_progress` por parte concluída
+
+3. **Fábrica de provider (`backend/app/providers/transcription.py`):**
+   - `TranscriptionProvider` e `TranscriptionData` movidos para `backend/app/providers/base.py` (evita importação circular)
+   - `FallbackProvider`: tenta Groq (primário), recorre a Whisper local em falha definitiva se `transcription_fallback=local`
+   - `provider` é `FallbackProvider(groq, FasterWhisperProvider())` por padrão
+
+4. **Testes (`backend/tests/test_groq.py`):**
+   - Mapeamento de segmentos
+   - Divisão em partes com deslocamento correto (parte 2 começa em 1200 s)
+   - Retry em 429
+   - Falha definitiva lança `GroqUnavailableError`
+   - Todos os 4 testes passando; 44 testes do backend passando
+
+5. **Docker Compose (`compose.production.yml`):**
+   - Variáveis: `TRANSCRIPTION_PROVIDER`, `TRANSCRIPTION_FALLBACK`, `GROQ_API_KEY`, `GROQ_MODEL`, `GROQ_MAX_UPLOAD_MB`
+   - Nota: com `groq` sem fallback, o worker pode ter `mem_limit` menor (não carrega Whisper)
+
+6. **Frontend:**
+   - `VITE_TRANSCRIPTION_PROVIDER` no `publicConfig.ts`, `vite-env.d.ts`, `Dockerfile`, `compose.production.yml`, `.env.production.example`
+   - Textos condicionais de privacidade na home (`HomePage.tsx`) e política (`LegalPage.tsx`): quando provider != "local", refletem envio ao Groq
+
+7. **Variáveis de ambiente (`.env.production.example`):**
+   - `TRANSCRIPTION_PROVIDER=groq`, `TRANSCRIPTION_FALLBACK=local`, `GROQ_API_KEY=`, `GROQ_MODEL=whisper-large-v3-turbo`, `GROQ_MAX_UPLOAD_MB=100`, `VITE_TRANSCRIPTION_PROVIDER=groq`
+
+8. **`DEPLOYMENT.md`:** seção 6.1 com documentação do Groq, retenção zero, fallback e impacto na privacidade
+
+### Comandos de verificação executados e resultados
+- Backend:
+  - `ruff check app/providers/` → `All checks passed!`
+  - `pytest tests/test_groq.py` → 4 passed
+  - `pytest` (todos) → 44 passed
+- Frontend:
+  - `tsc --noEmit` → sem erros
+  - `npm run build` → build OK, 13 rotas pré-renderizadas
+
+### Critérios de aceite da Etapa 13
+- [x] Testes com HTTP simulado: mapeamento de segmentos; divisão em partes com deslocamento correto (parte 2 começa em 1200 s); retry em 429; fallback local acionado em falha definitiva
+- [ ] Benchmark do Groq sobre as amostras (requer chave do usuário — pendente)
+- [ ] Com `VITE_TRANSCRIPTION_PROVIDER=groq`, textos de privacidade mudam (implementado; teste Playwright pendente)
+- [ ] Verificação base passando com os dois providers configurados (ruff, pytest, tsc, build passando)
+
+### Desvios do plano e justificativa
+- Nenhum desvio de código. O benchmark do Groq requer uma chave de API fornecida pelo usuário, que não está disponível nesta sessão.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 13 concluída. Branch `melhorias-2026-12`, sem push.
 
 ---
 

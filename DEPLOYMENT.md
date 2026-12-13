@@ -44,7 +44,12 @@ Use a senha gerada tanto em `POSTGRES_PASSWORD` quanto, sem alteração, dentro 
 - `ACME_EMAIL`: contato usado pelo emissor do certificado;
 - `VITE_SUPPORT_EMAIL`: contato público real;
 - `GEMINI_API_KEY`: opcional;
-- IDs AdSense: deixe vazios até existir uma conta aprovada e uma CMP configurada.
+- IDs AdSense: deixe vazios até existir uma conta aprovada e uma CMP configurada;
+- `TRANSCRIPTION_PROVIDER`: `groq` (padrão) ou `local`;
+- `TRANSCRIPTION_FALLBACK`: `local` (recomendado) ou `none`;
+- `GROQ_API_KEY`: obrigatório se `TRANSCRIPTION_PROVIDER=groq`;
+- `GROQ_MODEL`: `whisper-large-v3-turbo`;
+- `GROQ_MAX_UPLOAD_MB`: 100 (limite do Groq por arquivo).
 
 Valide sem imprimir secrets:
 
@@ -151,6 +156,15 @@ O `docker compose logs` também expõe saúde do sistema via `reconcile_jobs`, q
 ```bash
 docker compose --env-file .env.production -f compose.production.yml logs worker
 ```
+
+## 6.1. Groq como provedor de transcrição (opcional)
+
+Quando `TRANSCRIPTION_PROVIDER=groq`, o áudio é enviado para o Groq (serviço externo nos EUA) para transcrição. Isso muda a promessa de privacidade do produto:
+
+- Ative a **retenção zero (Zero Data Retention)** na conta do Groq para que o áudio não seja armazenado pelo provedor.
+- Atualize os textos jurídicos (política de privacidade, FAQ) para refletir o envio ao provedor externo — o frontend já ajusta automaticamente via `VITE_TRANSCRIPTION_PROVIDER`.
+- Com `TRANSCRIPTION_FALLBACK=local`, uma falha definitiva no Groq recorre ao Whisper local (registre um log de aviso).
+- O worker consome menos memória com Groq (não carrega o modelo Whisper); pode reduzir `mem_limit` do worker se `TRANSCRIPTION_FALLBACK=none` (não altere o valor padrão sem testar).
 
 ## 7. Atualização e rollback
 

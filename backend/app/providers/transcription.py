@@ -1,27 +1,12 @@
-from abc import ABC, abstractmethod
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
 from threading import Lock
 
+import structlog
+
 from app.core.config import settings
-
-
-@dataclass(frozen=True)
-class TranscriptionData:
-    text: str
-    language: str
-    segments: list[dict[str, float | str]]
-
-
-class TranscriptionProvider(ABC):
-    @abstractmethod
-    def transcribe(
-        self,
-        audio_path: Path,
-        language: str | None = None,
-        on_progress: Callable[[float], None] | None = None,
-    ) -> TranscriptionData: ...
+from app.providers.base import TranscriptionData, TranscriptionProvider
+from app.providers.groq import GroqUnavailableError, groq
 
 
 class FasterWhisperProvider(TranscriptionProvider):
@@ -108,4 +93,41 @@ class FasterWhisperProvider(TranscriptionProvider):
         )
 
 
-provider: TranscriptionProvider = FasterWhisperProvider()
+
+class FallbackProvider(TranscriptionProvider):
+    """Tenta o provedor principal e, em falha definitiva, recorre ao local."""
+
+    def __init__(self, primary: TranscriptionProvider, fallback: TranscriptionProvider) -> None:
+        self._primary = primary
+        self._fallback = fallback
+
+    def transcribe(
+        self,
+        audio_path: Path,
+        language: str | None = None,
+        on_progress: Callable[[float], None] | None = None,
+    ) -> TranscriptionData:
+        try:
+            return self._primary.transcribe(audio_path, language=language, on_progress=on_progress)
+        except GroqUnavailableError as exc:
+            if settings.transcription_fallback == "local":
+                logger.warning(
+                    "groq_failed_falling_back_to_local",
+                    error=str(exc),
+                )
+                return self._fallback.transcribe(audio_path, language=language, on_progress=on_progress)
+            raise
+
+
+logger = structlog.get_logger()
+
+_primary: TranscriptionProvider
+if settings.transcription_provider == "groq":
+    _primary = groq
+else:
+    _primary = FasterWhisperProvider()
+
+if settings.transcription_fallback == "local":
+    provider: TranscriptionProvider = FallbackProvider(_primary, FasterWhisperProvider())
+else:
+    provider: TranscriptionProvider = _primary

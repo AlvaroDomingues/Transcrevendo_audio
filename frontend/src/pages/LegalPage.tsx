@@ -17,9 +17,9 @@ const pages: Record<string, { title: string; body: React.ReactNode }> = {
         </p>
         <h2>Processamento por terceiros</h2>
         <p>
-          Whisper roda no servidor da aplicação. O texto só é enviado ao Google Gemini quando você solicita
-          explicitamente um recurso de IA. Evite enviar dados sensíveis e consulte também os termos e a
-          política de privacidade do provedor.
+          {publicConfig.transcriptionProvider !== "local"
+            ? "A transcrição é feita pelo Groq, um provedor externo. Seu áudio é enviado para transcrição; ative a retenção zero na conta do provedor para que não seja armazenado. O texto só é enviado ao Google Gemini quando você solicita explicitamente um recurso de IA. Evite enviar dados sensíveis e consulte também os termos e a política de privacidade do provedor."
+            : "Whisper roda no servidor da aplicação. O texto só é enviado ao Google Gemini quando você solicita explicitamente um recurso de IA. Evite enviar dados sensíveis e consulte também os termos e a política de privacidade do provedor."}
         </p>
         <h2>Publicidade</h2>
         <p>
