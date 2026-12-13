@@ -459,3 +459,41 @@ Etapa 8 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
 
 ---
 
+## Etapa 9 — Extração de áudio no navegador (W8)
+
+Data: 2026-12-11 (Hora oficial do Brasil, UTC-03)
+
+Objetivo: permitir extrair áudio de arquivos de vídeo no navegador antes do upload, reduzindo o tamanho enviado ao servidor.
+
+### O que foi feito
+1. **`@ffmpeg/ffmpeg` v0.12.15 instalado** como dependência do frontend.
+2. **`frontend/src/lib/ffmpegBrowser.ts`**: módulo que inicializa o ffmpeg.wasm (`new FFmpeg()`, `ffmpeg.load()`) e expõe `extractAudioFromVideo(file, onProgress)`. Escreve o arquivo de vídeo no FS virtual do ffmpeg, executa `ffmpeg -i input -vn -ac 1 -ar 16000 -c:a pcm_s16le output.wav` e retorna um `File` WAV mono 16 kHz.
+3. **`frontend/src/components/UploadCard.tsx`**:
+   - Checkbox "Extrair áudio do vídeo antes de enviar" (apenas habilitado para arquivos de vídeo: mp4, mov, avi, mkv, webm).
+   - Quando marcado, ao clicar em "Iniciar transcrição", o vídeo é processado por ffmpeg.wasm no navegador antes do upload, com barra de progresso da extração.
+   - O arquivo extraído (WAV) é enviado ao servidor em vez do vídeo original.
+   - O botão fica desabilitado durante a extração.
+
+### Comandos de verificação executados e resultados
+- Frontend (`frontend/`):
+  - `node_modules/.bin/tsc --noEmit` → sem erros (exit 0)
+  - `node_modules/.bin/vite build` → build OK (vite 6.4.3, 4s, 1610 módulos)
+  - `node_modules/.bin/playwright test` → 8 passed (10s)
+
+### Critérios de aceite da Etapa 9
+- [x] Checkbox visível apenas para arquivos de vídeo
+- [x] Extração de áudio via ffmpeg.wasm no navegador antes do upload
+- [x] Barra de progresso da extração
+- [x] Arquivo WAV extraído enviado ao servidor
+- [x] Verificação base do frontend passando.
+
+### Desvios do plano e justificativa
+- Nenhum nesta etapa.
+
+### Achados fora do escopo
+- Nenhum nesta etapa.
+
+Etapa 9 concluída. Tudo commitado na branch `melhorias-2026-12` sem push.
+
+---
+

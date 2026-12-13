@@ -1,8 +1,11 @@
 import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { FileAudio2, LockKeyhole, UploadCloud, X } from "lucide-react";
 import { publicConfig } from "../lib/publicConfig";
+import { extractAudioFromVideo } from "../lib/ffmpegBrowser";
 
 const accept = ".mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.avi,.mkv,.webm";
+
+const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "avi", "mkv", "webm"]);
 
 interface Props {
   onSubmit: (file: File, language: string) => Promise<void>;
@@ -22,11 +25,18 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
   const [dragging, setDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
-  const choose = (selected?: File) => {
+  const [extractAudio, setExtractAudio] = useState(false);
+  const [extracting, setExtracting] = useState(false);
+  const [extractProgress, setExtractProgress] = useState(0);
+  const isVideo = file ? VIDEO_EXTENSIONS.has(file.name.split(".").pop()?.toLowerCase() ?? "") : false;
+
+  const choose = async (selected?: File) => {
     if (!selected) return;
     setFile(selected);
     setValidationError(null);
     setDuration(null);
+    setExtracting(false);
+    setExtractProgress(0);
     validateFile(selected);
   };
   const onChange = (event: ChangeEvent<HTMLInputElement>) => choose(event.target.files?.[0]);
@@ -85,6 +95,21 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
       cleanup();
       // Não bloqueia se não conseguir ler a duração
     }, 5000);
+  }
+
+  async function resolveFileForUpload(selected: File): Promise<File> {
+    if (!extractAudio || !VIDEO_EXTENSIONS.has(selected.name.split(".").pop()?.toLowerCase() ?? "")) {
+      return selected;
+    }
+    setExtracting(true);
+    setExtractProgress(0);
+    try {
+      const extracted = await extractAudioFromVideo(selected, (pct) => setExtractProgress(pct));
+      return extracted;
+    } finally {
+      setExtracting(false);
+      setExtractProgress(0);
+    }
   }
 
   return (
@@ -151,6 +176,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
             <p className="text-xs text-slate-500">
               {(file.size / 1024 / 1024).toFixed(1)} MB
               {duration != null ? ` · ${Math.floor(duration / 60)}min ${Math.round(duration % 60)}s` : ""}
+              {isVideo && extractAudio ? " · áudio será extraído antes do envio" : ""}
             </p>
           </div>
           <button
@@ -183,6 +209,18 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
             <option value="it">Italiano</option>
           </select>
         </label>
+        <label className="flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
+          <input
+            type="checkbox"
+            checked={extractAudio}
+            onChange={(event) => setExtractAudio(event.target.checked)}
+            disabled={!isVideo || uploading}
+            className="rounded border border-line text-cobalt focus:ring-cobalt"
+          />
+          <span className="text-sm text-slate-600">
+            Extrair áudio do vídeo antes de enviar
+          </span>
+        </label>
         <div className="flex gap-3 text-sm text-slate-600">
           <LockKeyhole className="mt-0.5 shrink-0 text-mint" size={21} aria-hidden="true" />
           <p>
@@ -191,6 +229,17 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
           </p>
         </div>
       </div>
+      {extracting ? (
+        <div className="mt-5" aria-live="polite">
+          <div className="mb-2 flex justify-between text-sm font-semibold">
+            <span>Extraindo áudio…</span>
+            <span>{extractProgress}%</span>
+          </div>
+          <div className="h-2 overflow-hidden rounded-full bg-blue-100">
+            <div className="h-full bg-cobalt transition-all" style={{ width: `${extractProgress}%` }} />
+          </div>
+        </div>
+      ) : null}
       {uploading ? (
         <div className="mt-5" aria-live="polite">
           <div className="mb-2 flex justify-between text-sm font-semibold">
@@ -209,8 +258,12 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
       ) : null}
       <button
         type="button"
-        onClick={() => file && onSubmit(file, language)}
-        disabled={!file || uploading || !!validationError}
+        onClick={async () => {
+          if (!file) return;
+          const fileToUpload = await resolveFileForUpload(file);
+          await onSubmit(fileToUpload, language);
+        }}
+        disabled={!file || uploading || !!validationError || extracting}
         className="primary-button mt-5 w-full"
       >
         Iniciar transcrição
