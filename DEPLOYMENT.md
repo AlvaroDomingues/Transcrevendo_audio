@@ -8,7 +8,7 @@ Esta configuração é independente de provedor. Ela funciona em qualquer VPS Li
 - Frontend Nginx, API, worker, beat, Redis e PostgreSQL sem portas públicas.
 - Rede interna isolada para API, fila e banco.
 - Limites iniciais de 100 MB, 30 minutos, três uploads por hora e um trabalho simultâneo por IP.
-- Whisper `base`, CPU e `int8`.
+- Whisper `small`, CPU, `int8`, beam 1 e sem loudnorm.
 - Migrations Alembic executadas antes de iniciar a API.
 - Health check simples em `/api/v1/health` e readiness de banco, Redis e storage em `/api/v1/ready`.
 - Logs de containers com rotação, volumes persistentes e script de backup PostgreSQL.
@@ -44,7 +44,12 @@ Use a senha gerada tanto em `POSTGRES_PASSWORD` quanto, sem alteração, dentro 
 - `ACME_EMAIL`: contato usado pelo emissor do certificado;
 - `VITE_SUPPORT_EMAIL`: contato público real;
 - `GEMINI_API_KEY`: opcional;
-- IDs AdSense: deixe vazios até existir uma conta aprovada e uma CMP configurada.
+- IDs AdSense: deixe vazios até existir uma conta aprovada e uma CMP configurada;
+- `TRANSCRIPTION_PROVIDER`: `local` (padrão; o áudio não sai do servidor) ou `groq` (ver seção 6.1);
+- `TRANSCRIPTION_FALLBACK`: só vale com `groq`; `local` (recomendado) ou `none`;
+- `GROQ_API_KEY`: obrigatório se `TRANSCRIPTION_PROVIDER=groq`;
+- `GROQ_MODEL`: `whisper-large-v3-turbo`;
+- `GROQ_MAX_UPLOAD_MB`: 100 (limite do Groq por arquivo).
 
 Valide sem imprimir secrets:
 
@@ -121,7 +126,47 @@ docker compose --env-file .env.production -f compose.production.yml up -d
 
 Também preserve `.env.production` em um cofre de secrets. Não o coloque no Git nem dentro de um backup público.
 
-## 6. Atualização e rollback
+## 5.1. Backup externo com rclone (opcional)
+
+O script `scripts/backup-postgres.sh` aceita o envio opcional para storage externo via `rclone`. Defina `BACKUP_RCLONE_REMOTE` com um remoto do rclone já configurado (ex.: `hetzner-sftp:backups` ou `b2:transcreve-backups`) e as credenciais ficarão fora do repositório:
+
+```bash
+BACKUP_RCLONE_REMOTE=hetzner-sftp:backups sh scripts/backup-postgres.sh .env.production backups
+```
+
+O remoto pode ser configurado para Hetzner Storage Box (SFTP), Backblaze B2, S3 ou qualquer destino suportado pelo rclone. Nunca escreva chaves de acesso no script nem no repositório.
+
+Agende pelo menos diariamente com `cron`:
+
+```cron
+0 3 * * * /caminho/para/transcrevendo_audio/scripts/backup-postgres.sh /caminho/para/.env.production /caminho/para/backups >> /var/log/transcreve-backup.log 2>&1
+```
+
+Mantenha também uma cópia local dos últimos 7 dumps (`BACKUP_KEEP=7`, padrão) antes de enviar para o destino externo.
+
+## 6. Monitoramento
+
+Configure um serviço externo de monitoramento (UptimeRobot ou similar) apontando para:
+
+- `https://SEU_DOMINIO/` — disponibilidade da home (frontend)
+- `https://SEU_DOMINIO/api/v1/health` — health da API
+
+O `docker compose logs` também expõe saúde do sistema via `reconcile_jobs`, que loga a cada 10 minutos o tamanho da fila Redis (`LLEN celery`) e o uso de disco do storage (`storage_used_bytes` / `storage_free_bytes`). Acompanhe com:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yml logs worker
+```
+
+## 6.1. Groq como provedor de transcrição (opcional)
+
+Quando `TRANSCRIPTION_PROVIDER=groq`, o áudio é enviado para o Groq (serviço externo nos EUA) para transcrição. Isso muda a promessa de privacidade do produto:
+
+- Ative a **retenção zero (Zero Data Retention)** na conta do Groq para que o áudio não seja armazenado pelo provedor.
+- Os textos de privacidade do site (início, FAQ, política) mudam sozinhos: o build do frontend recebe o mesmo `TRANSCRIPTION_PROVIDER` do backend. Reconstrua o frontend ao trocar o valor.
+- Com `TRANSCRIPTION_FALLBACK=local`, uma falha definitiva no Groq recorre ao Whisper local (registre um log de aviso).
+- Com `TRANSCRIPTION_FALLBACK=local`, o worker continua carregando o Whisper (reserva). Só com `TRANSCRIPTION_FALLBACK=none` ele deixa de carregar o modelo, e o `mem_limit` pode ser reduzido depois de testado.
+
+## 7. Atualização e rollback
 
 Antes de atualizar:
 

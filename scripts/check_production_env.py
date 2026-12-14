@@ -66,6 +66,7 @@ def main() -> int:
         "DATABASE_URL",
         "FRONTEND_URL",
         "VITE_SUPPORT_EMAIL",
+        "IP_HASH_SECRET",
     ]
     for key in required:
         if not env.get(key):

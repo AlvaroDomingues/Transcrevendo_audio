@@ -4,6 +4,7 @@ import tempfile
 os.environ["DATABASE_URL"] = "sqlite:///./test-transcreve.db"
 os.environ["STORAGE_PATH"] = tempfile.mkdtemp(prefix="transcreve-tests-")
 os.environ["REDIS_URL"] = "redis://127.0.0.1:6399/15"
+os.environ["WHISPER_PRELOAD"] = "false"
 
 import pytest
 from fastapi.testclient import TestClient

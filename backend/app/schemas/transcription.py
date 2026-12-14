@@ -44,6 +44,7 @@ class JobOut(BaseModel):
     status: JobStatus
     progress: int
     error_message: str | None
+    processed_seconds: float | None = None
     created_at: datetime
     completed_at: datetime | None
     expires_at: datetime
@@ -59,4 +60,4 @@ class EnhanceRequest(BaseModel):
 class HealthOut(BaseModel):
     status: str
     gemini_available: bool
-    whisper_model: str
+    whisper_model: str | None = None

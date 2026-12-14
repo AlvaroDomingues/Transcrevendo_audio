@@ -34,20 +34,21 @@ function siteMetadata(env: Record<string, string>): Plugin {
     name: "site-metadata",
     transformIndexHtml(html) {
       const transformed = html.replaceAll("__PUBLIC_URL__", publicUrl);
-      if (!adsenseClient) return transformed;
+      const tags = [];
+      if (adsenseClient) {
+        tags.push({
+          tag: "script",
+          attrs: {
+            async: true,
+            crossorigin: "anonymous",
+            src: `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`,
+          },
+          injectTo: "head",
+        });
+      }
       return {
         html: transformed,
-        tags: [
-          {
-            tag: "script",
-            attrs: {
-              async: true,
-              crossorigin: "anonymous",
-              src: `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${adsenseClient}`,
-            },
-            injectTo: "head",
-          },
-        ],
+        tags,
       };
     },
     generateBundle() {
