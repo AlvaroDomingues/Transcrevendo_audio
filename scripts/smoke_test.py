@@ -116,8 +116,9 @@ def main():
             print(f"ERRO: resposta de status nao e JSON: {exc}", file=sys.stderr)
             return 1
         status_final = payload.get("status")
-        progresso = payload.get("progresso")
-        print(f"status={status_final} progresso={progresso}")
+        progresso = payload.get("progress")
+        processado = payload.get("processed_seconds")
+        print(f"status={status_final} progresso={progresso}% processado={processado}s")
         if status_final in ("completed", "failed"):
             break
         time.sleep(2)

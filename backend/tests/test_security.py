@@ -96,3 +96,15 @@ def test_upload_wav_without_signature_is_accepted(client):
             data={"language": "pt"},
         )
     assert response.status_code == 202, response.text
+
+
+def test_invalid_language_does_not_consume_rate_limit(client, wav_bytes, monkeypatch):
+    fake = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("app.api.transcriptions.redis_client", fake)
+    response = client.post(
+        "/api/v1/transcriptions",
+        files={"file": ("fala.wav", wav_bytes, "audio/wav")},
+        data={"language": "xx"},
+    )
+    assert response.status_code == 422
+    assert not list(fake.scan_iter("upload-rate:*"))

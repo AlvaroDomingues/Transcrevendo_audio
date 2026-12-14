@@ -128,11 +128,12 @@ async def create_transcription(
     file: Annotated[UploadFile, File()],
     language: Annotated[str | None, Form()] = None,
 ) -> JobCreated:
-    ip_hash = hash_ip(client_ip(request), settings.ip_hash_secret)
-    enforce_rate_limit(ip_hash, db)
+    # Requisição inválida não deve gastar uma das tentativas do limite por hora.
     allowed_languages = {"auto", "pt", "en", "es", "fr", "de", "it"}
     if language is not None and language not in allowed_languages:
         raise HTTPException(status_code=422, detail="Idioma não suportado.")
+    ip_hash = hash_ip(client_ip(request), settings.ip_hash_secret)
+    enforce_rate_limit(ip_hash, db)
     original = safe_display_filename(file.filename)
     suffix = Path(original).suffix.lower()[:10]
     stored_filename = f"{uuid.uuid4().hex}{suffix}"

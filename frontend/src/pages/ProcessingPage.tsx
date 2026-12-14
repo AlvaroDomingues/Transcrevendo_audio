@@ -20,11 +20,7 @@ export function ProcessingPage() {
         navigate(`/resultado/${id}`, { replace: true });
         return false;
       }
-      if (
-        next.status === "transcribing" &&
-        next.processed_seconds != null &&
-        next.duration
-      ) {
+      if (next.status === "transcribing" && next.processed_seconds != null && next.duration) {
         const now = Date.now();
         if (previous.current) {
           const deltaProcessed = next.processed_seconds - previous.current.processedSeconds;
@@ -88,9 +84,7 @@ export function ProcessingPage() {
               processedSeconds={job.processed_seconds ?? null}
               duration={job.duration ?? null}
             />
-            {timeLeft && (
-              <p className="mb-2 text-sm text-slate-500">Estimado: {timeLeft}</p>
-            )}
+            {timeLeft && <p className="mb-2 text-sm text-slate-500">Estimado: {timeLeft}</p>}
             {job.status === "failed" ? (
               <p role="alert" className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700">
                 {job.error_message ?? "O processamento falhou."}

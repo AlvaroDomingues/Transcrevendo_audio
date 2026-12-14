@@ -32,10 +32,7 @@ export function StatusProgress({
 }) {
   const active = !["completed", "failed", "expired"].includes(status);
   const showingTime =
-    status === "transcribing" &&
-    processedSeconds != null &&
-    duration != null &&
-    duration > 0;
+    status === "transcribing" && processedSeconds != null && duration != null && duration > 0;
   return (
     <div aria-live="polite" aria-atomic="true">
       <div className="mb-3 flex items-center justify-between gap-4">

@@ -13,9 +13,7 @@ interface Props {
   error: string | null;
 }
 
-const ALLOWED_EXTENSIONS = [
-  "mp3", "wav", "m4a", "aac", "ogg", "flac", "mp4", "mov", "avi", "mkv", "webm",
-];
+const ALLOWED_EXTENSIONS = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "mp4", "mov", "avi", "mkv", "webm"];
 
 export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -59,14 +57,12 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
     }
     if (selected.size > publicConfig.maxFileSizeMb * 1024 * 1024) {
       setValidationError(
-        `Arquivo muito grande (${(selected.size / 1024 / 1024).toFixed(1)} MB). Limite: ${publicConfig.maxFileSizeMb} MB.`
+        `Arquivo muito grande (${(selected.size / 1024 / 1024).toFixed(1)} MB). Limite: ${publicConfig.maxFileSizeMb} MB.`,
       );
       return;
     }
     // Tenta ler a duração com <audio>/<video> invisível
-    const media = document.createElement(
-      /^(mp4|mov|avi|mkv|webm)$/i.test(extension) ? "video" : "audio"
-    );
+    const media = document.createElement(/^(mp4|mov|avi|mkv|webm)$/i.test(extension) ? "video" : "audio");
     media.preload = "metadata";
     media.style.display = "none";
     document.body.append(media);
@@ -80,9 +76,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
       setDuration(media.duration);
       cleanup();
       if (media.duration > publicConfig.maxDurationMinutes * 60) {
-        setValidationError(
-          `Duração excede o limite de ${publicConfig.maxDurationMinutes} minutos.`
-        );
+        setValidationError(`Duração excede o limite de ${publicConfig.maxDurationMinutes} minutos.`);
       }
     };
     media.onerror = () => {
@@ -217,9 +211,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
             disabled={!isVideo || uploading}
             className="rounded border border-line text-cobalt focus:ring-cobalt"
           />
-          <span className="text-sm text-slate-600">
-            Extrair áudio do vídeo antes de enviar
-          </span>
+          <span className="text-sm text-slate-600">Extrair áudio do vídeo antes de enviar</span>
         </label>
         <div className="flex gap-3 text-sm text-slate-600">
           <LockKeyhole className="mt-0.5 shrink-0 text-mint" size={21} aria-hidden="true" />

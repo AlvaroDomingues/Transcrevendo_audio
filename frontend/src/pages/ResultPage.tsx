@@ -71,11 +71,7 @@ export function ResultPage() {
       return;
     }
     const reviewedText = job?.result?.reviewed_text ?? null;
-    if (
-      aiStatus === "completed" &&
-      reviewedText !== null &&
-      (userRequestedEnhancement || !enhancing)
-    ) {
+    if (aiStatus === "completed" && reviewedText !== null && (userRequestedEnhancement || !enhancing)) {
       setEnhancing(false);
       setUserRequestedEnhancement(false);
       setTab("reviewed");

@@ -133,3 +133,28 @@ def test_visibility_timeout_greater_than_hard_time_limit():
     task = celery_app.tasks["app.workers.tasks.transcribe_job"]
     vto = celery_app.conf.broker_transport_options["visibility_timeout"]
     assert vto > task.time_limit, f"{vto} <= {task.time_limit}"
+
+
+def test_reconcile_keeps_old_workdir_of_active_job_and_removes_finished_one():
+    """Diretório de job em processamento não some, mesmo com mais de 2 h; o de job concluído some."""
+    import tempfile
+    from pathlib import Path
+
+    from app.workers.tasks import workdir_job_id
+
+    active_id, _ = make_job(status=JobStatus.transcribing)
+    done_id, _ = make_job(status=JobStatus.completed)
+    old = (datetime.now(UTC) - timedelta(hours=5)).timestamp()
+    dirs = {}
+    for job_id in (active_id, done_id):
+        workdir = Path(tempfile.mkdtemp(prefix=f"job-{job_id}-", dir=storage.root))  # igual ao worker
+        (workdir / "audio.wav").write_bytes(b"x")
+        os.utime(workdir, (old, old))
+        assert workdir_job_id(workdir.name) == job_id
+        dirs[job_id] = workdir
+
+    result = reconcile_jobs()
+
+    assert dirs[active_id].exists()
+    assert not dirs[done_id].exists()
+    assert result["workdirs_removed"] == 1

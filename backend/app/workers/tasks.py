@@ -210,6 +210,20 @@ def cleanup_expired() -> int:
     return count
 
 
+ACTIVE_STATUSES = [
+    JobStatus.pending,
+    JobStatus.validating,
+    JobStatus.preprocessing,
+    JobStatus.transcribing,
+    JobStatus.post_processing,
+]
+
+
+def workdir_job_id(name: str) -> str:
+    """Extrai o id do job de um diretório "job-<id>-<sufixo do mkdtemp>"."""
+    return name.removeprefix("job-").rsplit("-", 1)[0]
+
+
 @celery_app.task(name="app.workers.tasks.reconcile_jobs")
 def reconcile_jobs() -> dict[str, int]:
     """Reconcilia jobs travados e limpa arquivos órfãos do storage.
@@ -218,7 +232,8 @@ def reconcile_jobs() -> dict[str, int]:
       viram `failed` e o arquivo bruto é apagado.
     - Arquivos soltos na raiz do storage com mais de 2 horas que não pertencem a
       nenhum job são apagados.
-    - Diretórios `job-*` com mais de 2 horas são apagados com `delete_workdir`.
+    - Diretórios `job-*` com mais de 2 horas são apagados com `delete_workdir`,
+      exceto os de jobs que ainda estão em processamento.
     Retorna contagens e registra um log estruturado `reconcile_done`.
     """
     stuck_older_than = datetime.now(UTC) - timedelta(seconds=RECONCILE_STUCK_OLDER_THAN)
@@ -246,15 +261,7 @@ def reconcile_jobs() -> dict[str, int]:
     with SessionLocal() as db:
         stuck_jobs = db.scalars(
             select(TranscriptionJob).where(
-                TranscriptionJob.status.in_(
-                    [
-                        JobStatus.pending,
-                        JobStatus.validating,
-                        JobStatus.preprocessing,
-                        JobStatus.transcribing,
-                        JobStatus.post_processing,
-                    ]
-                ),
+                TranscriptionJob.status.in_(ACTIVE_STATUSES),
                 TranscriptionJob.updated_at < stuck_older_than,
             )
         ).all()
@@ -266,6 +273,13 @@ def reconcile_jobs() -> dict[str, int]:
         db.commit()
 
         active_stored = {row[0] for row in db.execute(select(TranscriptionJob.stored_filename)).all()}
+        # Jobs ainda em processamento depois de marcar os travados: o diretório deles não pode sumir.
+        active_job_ids = {
+            str(row[0])
+            for row in db.execute(
+                select(TranscriptionJob.id).where(TranscriptionJob.status.in_(ACTIVE_STATUSES))
+            ).all()
+        }
 
     for entry in storage.root.iterdir():
         if not entry.is_file():
@@ -291,6 +305,8 @@ def reconcile_jobs() -> dict[str, int]:
         except OSError:
             continue
         if mtime > file_older_than:
+            continue
+        if workdir_job_id(entry.name) in active_job_ids:
             continue
         storage.delete_workdir(entry)
         workdirs_removed += 1

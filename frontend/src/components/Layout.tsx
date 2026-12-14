@@ -77,10 +77,7 @@ export function Layout() {
       if (event.key === "Escape") setMenuOpen(false);
     };
     const handleClick = (event: MouseEvent) => {
-      if (
-        menuButtonRef.current &&
-        !menuButtonRef.current.contains(event.target as Node)
-      ) {
+      if (menuButtonRef.current && !menuButtonRef.current.contains(event.target as Node)) {
         setMenuOpen(false);
       }
     };
@@ -103,7 +100,8 @@ export function Layout() {
       </a>
       <NavLink
         className={({ isActive }) =>
-          `block py-2 text-sm font-semibold transition ${isActive ? "text-cobalt" : "text-slate-600"}`}
+          `block py-2 text-sm font-semibold transition ${isActive ? "text-cobalt" : "text-slate-600"}`
+        }
         to="/guias"
         onClick={() => setMenuOpen(false)}
       >
@@ -111,7 +109,8 @@ export function Layout() {
       </NavLink>
       <NavLink
         className={({ isActive }) =>
-          `block py-2 text-sm font-semibold transition ${isActive ? "text-cobalt" : "text-slate-600"}`}
+          `block py-2 text-sm font-semibold transition ${isActive ? "text-cobalt" : "text-slate-600"}`
+        }
         to="/privacidade"
         onClick={() => setMenuOpen(false)}
       >
@@ -159,11 +158,13 @@ export function Layout() {
             aria-label="Abrir menu"
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
-            onClick={() => setMenuOpen((prev) => {
-              const next = !prev;
-              if (next) menuButtonRef.current?.focus();
-              return next;
-            })}
+            onClick={() =>
+              setMenuOpen((prev) => {
+                const next = !prev;
+                if (next) menuButtonRef.current?.focus();
+                return next;
+              })
+            }
           >
             {menuOpen ? <X size={20} aria-hidden="true" /> : <Menu size={20} aria-hidden="true" />}
           </button>
@@ -175,9 +176,7 @@ export function Layout() {
             role="navigation"
             aria-label="Menu mobile"
           >
-            <div className="shell px-4 py-4 space-y-1">
-              {navLinks}
-            </div>
+            <div className="shell px-4 py-4 space-y-1">{navLinks}</div>
           </div>
         )}
       </header>

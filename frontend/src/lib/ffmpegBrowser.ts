@@ -11,7 +11,6 @@ export async function ensureFfmpeg() {
   return ffmpeg;
 }
 
-
 export async function extractAudioFromVideo(
   file: File,
   onProgress?: (progress: number) => void,
