@@ -171,8 +171,9 @@ def enhance_result(job_id: str, actions: list[str]) -> None:
         result.ai_status = "processing"
         db.commit()
         raw_text = result.raw_text
+        segments = list(result.segments or [])
     try:
-        enhanced = gemini.enhance(raw_text, actions)
+        enhanced = gemini.enhance(raw_text, actions, segments=segments)
         with SessionLocal() as db:
             result = db.scalar(select(TranscriptionResult).where(TranscriptionResult.job_id == job_id))
             if not result:
@@ -183,7 +184,11 @@ def enhance_result(job_id: str, actions: list[str]) -> None:
             result.ai_processed = True
             result.ai_status = "completed"
             db.commit()
-    except GeminiUnavailableError:
+    except Exception as exc:
+        # Qualquer falha (inclusive inesperada) precisa tirar o status de "processing",
+        # senão a interface fica consultando para sempre.
+        if not isinstance(exc, GeminiUnavailableError):
+            logger.exception("enhance_failed", job_id=job_id)
         with SessionLocal() as db:
             result = db.scalar(select(TranscriptionResult).where(TranscriptionResult.job_id == job_id))
             if result:
