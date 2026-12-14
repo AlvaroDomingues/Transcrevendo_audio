@@ -132,7 +132,8 @@ services:
     mem_limit: 4g
     pids_limit: 512
     logging: *default-logging
-    networks: [internal]
+    # "egress" dá saída à internet: baixar o modelo (Hugging Face) e chamar Gemini/Groq.
+    networks: [internal, egress]
 
   beat:
     image: transcreve-backend:${APP_VERSION:-local}
@@ -203,5 +204,8 @@ volumes:
 
 networks:
   edge:
+  # Sem saída para a internet: banco, Redis e API ficam só aqui.
   internal:
     internal: true
+  # Só o worker usa: chamadas externas (modelo do Whisper, Gemini, Groq).
+  egress:
