@@ -28,6 +28,7 @@ function escapeXml(value) {
 async function prerender() {
   const baseHtml = await readFile(join(dist, "index.html"), "utf-8");
   const jsMatch = baseHtml.match(/<script type="module"[^>]*src="([^"]+)"/);
+  const cssMatch = baseHtml.match(/<link rel="stylesheet"[^>]*href="([^"]+)"/);
 
   for (const { path, title, desc } of publicRoutes) {
     const routeDir = path === "/" ? dist : join(dist, path.slice(1));
@@ -47,6 +48,7 @@ async function prerender() {
     <meta property="og:description" content="${escapeXml(desc)}" />
     <meta property="og:url" content="http://localhost:3000${path}" />
     <link rel="canonical" href="http://localhost:3000${path}" />
+    ${cssMatch ? `<link rel="stylesheet" href="${cssMatch[1]}" />` : ""}
     <script type="application/ld+json" src="/transcreve.jsonld"></script>
   </head>
   <body>
