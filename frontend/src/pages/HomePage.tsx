@@ -36,7 +36,7 @@ const faqs = [
   [
     "O áudio vai para terceiros?",
     publicConfig.transcriptionProvider !== "local"
-      ? "Sim para transcrever: usamos o Groq como provedor principal. Ative a retenção zero na conta do provedor para que seu áudio não seja armazenado. Somente o texto é enviado ao Gemini se você pedir explicitamente uma melhoria por IA."
+      ? "Sim: para transcrever, o áudio é enviado ao Groq, um provedor externo nos Estados Unidos. O texto só vai ao Gemini se você pedir explicitamente uma melhoria por IA."
       : "Não para transcrever. Somente o texto é enviado ao Gemini se você pedir explicitamente uma melhoria por IA.",
   ],
 ];
@@ -133,7 +133,7 @@ export function HomePage() {
             <ul className="mt-5 space-y-3 text-sm text-slate-700">
               {[
                 publicConfig.transcriptionProvider !== "local"
-                  ? "Ative a retenção zero no provedor externo"
+                  ? "Áudio enviado ao Groq só para transcrever"
                   : "Nenhum arquivo usado para treinamento",
                 "Gemini somente após sua escolha",
                 "Acesso protegido por token da sessão",

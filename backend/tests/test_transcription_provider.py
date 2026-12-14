@@ -222,3 +222,49 @@ def test_progress_monotonic_and_throttled(monkeypatch):
     assert all(written[i] <= written[i + 1] for i in range(len(written) - 1)), "não é monotônico"
     assert all(45 <= p <= 89 for p in written), "fora da faixa 45-89"
     assert final_progress == written[-1] if written else 45
+
+
+@pytest.mark.parametrize(
+    ("provider_name", "fallback", "expected"),
+    [("local", "local", "FasterWhisperProvider"), ("local", "none", "FasterWhisperProvider"),
+     ("groq", "local", "FallbackProvider"), ("groq", "none", "GroqProvider")],
+)
+def test_build_provider_combinations(provider_name, fallback, expected):
+    from app.providers.transcription import build_provider
+
+    assert type(build_provider(provider_name, fallback)).__name__ == expected
+
+
+def test_default_settings_keep_audio_local():
+    from app.core.config import Settings
+
+    fields = Settings.model_fields
+    assert fields["transcription_provider"].default == "local"
+    assert fields["whisper_model"].default == "small"
+    assert fields["whisper_beam_size"].default == 1
+    assert fields["audio_loudnorm"].default is False
+
+
+@pytest.mark.parametrize(("provider_name", "fallback", "loads_model"),
+                         [("local", "local", True), ("groq", "local", True), ("groq", "none", False)])
+def test_warm_up_loads_local_model_only_when_it_can_run(monkeypatch, provider_name, fallback, loads_model):
+    from app.providers.transcription import FasterWhisperProvider, build_provider
+
+    loaded = []
+    monkeypatch.setattr(FasterWhisperProvider, "_get_model", lambda self: loaded.append(True))
+    build_provider(provider_name, fallback).warm_up()  # não pode levantar AttributeError
+    assert bool(loaded) is loads_model
+
+
+def test_fallback_uses_local_when_groq_fails(tmp_path):
+    from app.providers.base import TranscriptionData
+    from app.providers.groq import GroqUnavailableError
+    from app.providers.transcription import FallbackProvider
+
+    primary = MagicMock()
+    primary.transcribe.side_effect = GroqUnavailableError("fora do ar")
+    fallback = MagicMock()
+    fallback.transcribe.return_value = TranscriptionData(text="ok", language="pt", segments=[])
+    result = FallbackProvider(primary, fallback).transcribe(tmp_path / "a.wav", "pt")
+    assert result.text == "ok"
+    fallback.transcribe.assert_called_once()

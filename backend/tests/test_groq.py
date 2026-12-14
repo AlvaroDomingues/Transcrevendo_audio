@@ -1,172 +1,188 @@
+import shutil
+import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock
 
 import httpx
 import pytest
 
-from app.providers.groq import GroqProvider, GroqResponse, GroqSegment, GroqUnavailableError
+from app.core.config import settings
+from app.providers import groq as groq_module
+from app.providers.groq import GroqProvider, GroqUnavailableError, normalize_language
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg não instalado")
 
 
 class FakeResponse:
-    def __init__(self, status_code, json_data=None, headers=None, text=""):
+    def __init__(self, status_code, json_data=None, headers=None):
         self.status_code = status_code
         self._json = json_data or {}
         self.headers = headers or {}
-        self.text = text
+        self.text = ""
 
     def json(self):
         return self._json
 
     def raise_for_status(self):
-        if 400 <= self.status_code < 600:
-            raise httpx.HTTPStatusError(
-                "error", request=MagicMock(), response=self
-            )
+        if status_code_is_error(self.status_code):
+            raise httpx.HTTPStatusError("erro", request=MagicMock(), response=self)
 
 
-def _fake_post_success(monkeypatch, segments=None, language="pt"):
-    monkeypatch.setattr("app.providers.groq.settings.groq_api_key", "test-key")
-    segments = segments or [
-        {"start": 0, "end": 5, "text": "Olá mundo"},
-        {"start": 5, "end": 10, "text": "Este é um teste"},
-    ]
+def status_code_is_error(code: int) -> bool:
+    return 400 <= code < 600
+
+
+@pytest.fixture(autouse=True)
+def _groq_key_and_no_sleep(monkeypatch):
+    monkeypatch.setattr(settings, "groq_api_key", "test-key")
+    monkeypatch.setattr(groq_module.time, "sleep", lambda _: None)
+
+
+@pytest.fixture
+def job_dir(tmp_path) -> Path:
+    workdir = tmp_path / "job-123"
+    workdir.mkdir()
+    return workdir
+
+
+def make_wav(path: Path, seconds: float) -> Path:
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi",
+         "-i", f"sine=frequency=440:duration={seconds}", "-ac", "1", "-ar", "16000", str(path)],
+        check=True,
+    )
+    return path
+
+
+def groq_payload(segments, language="Portuguese"):
+    return {"text": " ".join(s["text"] for s in segments), "language": language, "segments": segments}
+
+
+@needs_ffmpeg
+def test_transcribe_converts_once_maps_segments_and_cleans_up(monkeypatch, job_dir):
+    audio = make_wav(job_dir / "audio.wav", 3)
+    sent = []
 
     def fake_post(url, headers=None, files=None, data=None, timeout=None):
-        return FakeResponse(
-            200,
-            {
-                "text": " ".join(str(s["text"]) for s in segments),
-                "language": language,
-                "segments": segments,
-            },
-        )
+        name, handle, mime = files["file"]
+        sent.append((Path(handle.name), mime, data))
+        return FakeResponse(200, groq_payload([{"start": 0, "end": 1.5, "text": " Olá "},
+                                               {"start": 1.5, "end": 3, "text": "mundo"}]))
 
-    monkeypatch.setattr("app.providers.groq.httpx.post", fake_post)
+    monkeypatch.setattr(groq_module.httpx, "post", fake_post)
+    progress = []
+    result = GroqProvider().transcribe(audio, language="pt", on_progress=progress.append)
 
-
-def _make_temp_audio(tmp_path, name="fake.mp3"):
-    """Cria um arquivo de áudio pequeno para evitar FileNotFoundError no stat()."""
-    p = tmp_path / name
-    wav_header = (
-        b"RIFF\x24\x00\x00\x00WAVEfmt "
-        b"\x10\x00\x00\x00\x01\x00\x01\x00"
-        b"\x44\xac\x00\x00\x88\x58\x01\x00"
-        b"\x02\x00\x10\x00data\x00\x00\x00\x00"
-    )
-    p.write_bytes(wav_header)
-    return p
+    assert result.text == "Olá mundo"
+    assert result.language == "pt"
+    assert result.segments[0] == {"start": 0.0, "end": 1.5, "text": "Olá"}
+    assert len(sent) == 1
+    uploaded, mime, data = sent[0]
+    assert mime == "audio/ogg" and uploaded.suffix == ".ogg"
+    assert uploaded.parent.parent == job_dir  # temporários dentro do diretório do job
+    assert data["language"] == "pt"
+    assert progress == [3.0]
+    assert sorted(p.name for p in job_dir.iterdir()) == ["audio.wav"]  # nada sobrou
 
 
-def _mock_provider_io(monkeypatch, provider, audio_path: Path):
-    """Evita acesso ao disco/ffmpeg nos testes de transcrição."""
+@needs_ffmpeg
+def test_large_audio_is_split_without_reencoding_and_offsets_are_applied(monkeypatch, job_dir):
+    audio = make_wav(job_dir / "audio.wav", 9)
+    monkeypatch.setattr(groq_module, "PART_SECONDS", 4)
+    monkeypatch.setattr(settings, "groq_max_upload_mb", 0)  # força a divisão
+    ffmpeg_calls = []
+    real_run = groq_module.subprocess.run
+
+    def spy_run(cmd, *args, **kwargs):
+        if cmd[0] == "ffmpeg":
+            ffmpeg_calls.append(cmd)
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(groq_module.subprocess, "run", spy_run)
     monkeypatch.setattr(
-        GroqProvider,
-        "_convert_to_opus",
-        lambda self, p: audio_path,
+        groq_module.httpx, "post",
+        lambda url, **kw: FakeResponse(200, groq_payload([{"start": 0.5, "end": 1.0, "text": "parte"}])),
     )
-    monkeypatch.setattr(
-        GroqProvider,
-        "_split_if_needed",
-        lambda self, p: [(audio_path, 0.0)],
-    )
+    progress = []
+    result = GroqProvider().transcribe(audio, on_progress=progress.append)
+
+    assert len(ffmpeg_calls) == 2  # uma conversão para Opus + uma divisão com "-c copy"
+    assert "copy" in ffmpeg_calls[1]
+    starts = [seg["start"] for seg in result.segments]
+    assert len(starts) == 3
+    assert starts[0] == 0.5
+    assert starts[1] == pytest.approx(4.5, abs=0.1)
+    assert starts[2] == pytest.approx(8.5, abs=0.1)
+    assert progress == sorted(progress) and progress[0] == pytest.approx(4, abs=0.1)
+    assert sorted(p.name for p in job_dir.iterdir()) == ["audio.wav"]
 
 
-def _fake_post_429_then_success(monkeypatch, segments=None):
-    monkeypatch.setattr("app.providers.groq.settings.groq_api_key", "test-key")
-    segments = segments or [{"start": 0, "end": 5, "text": "Depois do retry"}]
+@needs_ffmpeg
+def test_temp_files_removed_when_api_fails(monkeypatch, job_dir):
+    audio = make_wav(job_dir / "audio.wav", 2)
+    monkeypatch.setattr(groq_module.httpx, "post", lambda url, **kw: FakeResponse(500))
+    with pytest.raises(GroqUnavailableError):
+        GroqProvider().transcribe(audio)
+    assert sorted(p.name for p in job_dir.iterdir()) == ["audio.wav"]
+
+
+def test_retries_on_429_then_succeeds(monkeypatch, tmp_path):
+    part = tmp_path / "a.ogg"
+    part.write_bytes(b"x")
     calls = {"n": 0}
 
-    def fake_post(url, headers=None, files=None, data=None, timeout=None):
+    def fake_post(url, **kwargs):
         calls["n"] += 1
         if calls["n"] == 1:
-            return FakeResponse(
-                429,
-                headers={"retry-after": "0"},
-                text='{"error":"rate limit"}',
-            )
-        return FakeResponse(
-            200,
-            {"text": " ".join(s["text"] for s in segments), "language": "pt", "segments": segments},
-        )
+            return FakeResponse(429, headers={"retry-after": "0"})
+        return FakeResponse(200, groq_payload([{"start": 0, "end": 1, "text": "ok"}], language="english"))
 
-    monkeypatch.setattr("app.providers.groq.httpx.post", fake_post)
-    return calls
-
-
-def test_groq_maps_segments(monkeypatch, tmp_path):
-    _fake_post_success(
-        monkeypatch,
-        segments=[
-            {"start": 0, "end": 5, "text": "Primeiro segmento"},
-            {"start": 5, "end": 10, "text": "Segundo segmento"},
-        ],
-    )
-    provider = GroqProvider()
-    audio_path = _make_temp_audio(tmp_path)
-    _mock_provider_io(monkeypatch, provider, audio_path)
-    result = provider.transcribe(audio_path, language="pt")
-
-    assert result.text == "Primeiro segmento Segundo segmento"
-    assert result.language == "pt"
-    assert len(result.segments) == 2
-    assert result.segments[0] == {"start": 0.0, "end": 5.0, "text": "Primeiro segmento"}
-    assert result.segments[1] == {"start": 5.0, "end": 10.0, "text": "Segundo segmento"}
-
-
-def test_groq_splits_parts_with_offset(monkeypatch, tmp_path):
-    """Parte 2 começa em 1200 s (20 min) após divisão."""
-    monkeypatch.setattr("app.providers.groq.settings.groq_api_key", "test-key")
-
-    # Cada chamada de _transcribe_one retorna um segmento com offset próprio
-    def fake_transcribe_one(self, audio_path, language=None):
-        if str(audio_path).endswith("parte2.ogg"):
-            return GroqResponse(
-                text="Parte dois",
-                language="pt",
-                segments=[GroqSegment(start=0, end=3, text="Parte dois")],
-            )
-        return GroqResponse(
-            text="Parte um",
-            language="pt",
-            segments=[GroqSegment(start=0, end=5, text="Parte um")],
-        )
-
-    monkeypatch.setattr(GroqProvider, "_transcribe_one", fake_transcribe_one)
-    monkeypatch.setattr(
-        GroqProvider,
-        "_split_if_needed",
-        lambda self, p: [(Path("parte1.ogg"), 0.0), (Path("parte2.ogg"), 1200.0)],
-    )
-
-    provider = GroqProvider()
-    result = provider.transcribe(Path("fake.mp3"), language="pt")
-
-    assert len(result.segments) == 2
-    assert result.segments[0]["start"] == 0.0
-    assert result.segments[1]["start"] == 1200.0
-    assert result.segments[1]["end"] == 1203.0
-
-
-def test_groq_retries_on_429(monkeypatch, tmp_path):
-    calls = _fake_post_429_then_success(monkeypatch)
-    provider = GroqProvider()
-    audio_path = _make_temp_audio(tmp_path)
-    _mock_provider_io(monkeypatch, provider, audio_path)
-    result = provider.transcribe(audio_path, language="pt")
-
+    monkeypatch.setattr(groq_module.httpx, "post", fake_post)
+    result = GroqProvider()._transcribe_one(part, None)
     assert calls["n"] == 2
-    assert result.text == "Depois do retry"
+    assert result.language == "en"
 
 
-def test_groq_definitive_failure_raises(monkeypatch, tmp_path):
-    monkeypatch.setattr("app.providers.groq.settings.groq_api_key", "test-key")
-    def fake_post(url, headers=None, files=None, data=None, timeout=None):
-        return FakeResponse(500, text="Internal error")
+def test_definitive_failure_after_three_attempts(monkeypatch, tmp_path):
+    part = tmp_path / "a.ogg"
+    part.write_bytes(b"x")
+    calls = {"n": 0}
 
-    monkeypatch.setattr("app.providers.groq.httpx.post", fake_post)
-    provider = GroqProvider()
-    audio_path = _make_temp_audio(tmp_path)
-    _mock_provider_io(monkeypatch, provider, audio_path)
+    def fake_post(url, **kwargs):
+        calls["n"] += 1
+        return FakeResponse(503)
 
+    monkeypatch.setattr(groq_module.httpx, "post", fake_post)
     with pytest.raises(GroqUnavailableError):
-        provider.transcribe(audio_path, language="pt")
+        GroqProvider()._transcribe_one(part, None)
+    assert calls["n"] == 3
+
+
+def test_400_is_not_retried(monkeypatch, tmp_path):
+    part = tmp_path / "a.ogg"
+    part.write_bytes(b"x")
+    calls = {"n": 0}
+
+    def fake_post(url, **kwargs):
+        calls["n"] += 1
+        return FakeResponse(400)
+
+    monkeypatch.setattr(groq_module.httpx, "post", fake_post)
+    with pytest.raises(GroqUnavailableError):
+        GroqProvider()._transcribe_one(part, None)
+    assert calls["n"] == 1
+
+
+def test_without_key_is_unavailable(monkeypatch, tmp_path):
+    monkeypatch.setattr(settings, "groq_api_key", "")
+    with pytest.raises(GroqUnavailableError, match="não está configurado"):
+        GroqProvider().transcribe(tmp_path / "audio.wav")
+
+
+@pytest.mark.parametrize(
+    ("value", "requested", "expected"),
+    [("Portuguese", None, "pt"), ("english", "en", "en"), ("pt", None, "pt"), (None, "es", "es"),
+     (None, None, "auto"), ("klingon", "de", "de")],
+)
+def test_normalize_language(value, requested, expected):
+    assert normalize_language(value, requested) == expected

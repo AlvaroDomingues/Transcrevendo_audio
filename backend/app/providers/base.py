@@ -19,3 +19,7 @@ class TranscriptionProvider(ABC):
         language: str | None = None,
         on_progress: Callable[[float], None] | None = None,
     ) -> TranscriptionData: ...
+
+    def warm_up(self) -> None:
+        """Prepara o provider antes do primeiro job. Por padrão, não faz nada."""
+        return None

@@ -8,6 +8,8 @@ from app.core.config import settings
 from app.providers.base import TranscriptionData, TranscriptionProvider
 from app.providers.groq import GroqUnavailableError, groq
 
+logger = structlog.get_logger()
+
 
 class FasterWhisperProvider(TranscriptionProvider):
     _model = None
@@ -93,13 +95,17 @@ class FasterWhisperProvider(TranscriptionProvider):
         )
 
 
-
 class FallbackProvider(TranscriptionProvider):
-    """Tenta o provedor principal e, em falha definitiva, recorre ao local."""
+    """Tenta o Groq e, em falha definitiva, recorre ao Whisper local."""
 
     def __init__(self, primary: TranscriptionProvider, fallback: TranscriptionProvider) -> None:
-        self._primary = primary
-        self._fallback = fallback
+        self.primary = primary
+        self.fallback = fallback
+
+    def warm_up(self) -> None:
+        # O principal (Groq) não tem o que aquecer; o reserva local é o que precisa do modelo na memória.
+        self.primary.warm_up()
+        self.fallback.warm_up()
 
     def transcribe(
         self,
@@ -108,26 +114,28 @@ class FallbackProvider(TranscriptionProvider):
         on_progress: Callable[[float], None] | None = None,
     ) -> TranscriptionData:
         try:
-            return self._primary.transcribe(audio_path, language=language, on_progress=on_progress)
+            return self.primary.transcribe(audio_path, language=language, on_progress=on_progress)
         except GroqUnavailableError as exc:
-            if settings.transcription_fallback == "local":
-                logger.warning(
-                    "groq_failed_falling_back_to_local",
-                    error=str(exc),
-                )
-                return self._fallback.transcribe(audio_path, language=language, on_progress=on_progress)
-            raise
+            logger.warning("groq_failed_falling_back_to_local", error=str(exc))
+            return self.fallback.transcribe(audio_path, language=language, on_progress=on_progress)
 
 
-logger = structlog.get_logger()
+def build_provider(provider_name: str, fallback_name: str) -> TranscriptionProvider:
+    """Monta o provider a partir da configuração.
 
-_primary: TranscriptionProvider
-if settings.transcription_provider == "groq":
-    _primary = groq
-else:
-    _primary = FasterWhisperProvider()
+    - local: só o Whisper local (o áudio não sai do servidor).
+    - groq + fallback local: Groq, e o Whisper local se o Groq falhar.
+    - groq + fallback none: só o Groq.
+    """
+    if provider_name != "groq":
+        return FasterWhisperProvider()
+    if not settings.groq_api_key:
+        logger.warning("groq_selected_without_api_key")
+    if fallback_name == "local":
+        return FallbackProvider(groq, FasterWhisperProvider())
+    return groq
 
-if settings.transcription_fallback == "local":
-    provider: TranscriptionProvider = FallbackProvider(_primary, FasterWhisperProvider())
-else:
-    provider: TranscriptionProvider = _primary
+
+provider: TranscriptionProvider = build_provider(
+    settings.transcription_provider, settings.transcription_fallback
+)

@@ -34,10 +34,10 @@ celery_app.autodiscover_tasks(["app.workers"])
 
 @worker_process_init.connect
 def warm_up_whisper_model(**kwargs):
-    """Pré-carrega o modelo do Whisper na inicialização do processo do worker.
+    """Pré-carrega o modelo do Whisper (local ou reserva) ao iniciar o processo do worker.
 
-    Só executa quando whisper_preload estiver ligado (default True). Nunca roda
-    na API nem nos testes (o conftest desliga a flag).
+    Só executa com whisper_preload ligado (padrão). Nunca roda na API nem nos testes
+    (o conftest desliga a flag).
     """
     if settings.whisper_preload:
-        provider.warm_up()  # type: ignore[attr-defined]  # provider é FasterWhisperProvider no runtime
+        provider.warm_up()

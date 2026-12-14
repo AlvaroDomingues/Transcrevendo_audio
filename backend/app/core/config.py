@@ -24,12 +24,12 @@ class Settings(BaseSettings):
     whisper_device: str = "cpu"
     whisper_compute_type: str = "int8"
     whisper_vad_filter: bool = True
-    whisper_beam_size: int = Field(5, ge=1, le=10)
+    whisper_beam_size: int = Field(1, ge=1, le=10)
     whisper_batch_size: int = 0
     whisper_condition_on_previous_text: bool = True
     whisper_cpu_threads: int = 0
     whisper_preload: bool = True
-    audio_loudnorm: bool = True
+    audio_loudnorm: bool = False
     max_file_size_mb: int = Field(500, ge=1, le=2048)
     max_duration_minutes: int = Field(120, ge=1, le=1440)
     transcription_retention_hours: int = Field(24, ge=1, le=168)
@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     max_concurrent_jobs_per_ip: int = Field(2, ge=1, le=10)
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.1-flash-lite"
-    transcription_provider: Literal["local", "groq"] = "groq"
+    transcription_provider: Literal["local", "groq"] = "local"
     transcription_fallback: Literal["none", "local"] = "local"
     groq_api_key: str = ""
     groq_model: str = "whisper-large-v3-turbo"

@@ -88,11 +88,11 @@ Sem Alembic, backup e reconciliação de arquivo, a evolução do schema e a gar
 
 ### Decisão de produto: Groq como provedor de transcrição
 
-A Etapa 13 implementou `GroqProvider` como provedor padrão (`TRANSCRIPTION_PROVIDER=groq`) com Whisper local como fallback (`TRANSCRIPTION_FALLBACK=local`). Esta decisão:
+A Etapa 13 implementou o `GroqProvider` como **opção**. O padrão é `TRANSCRIPTION_PROVIDER=local` (decisão do responsável pelo projeto em 14/12/2026). Ligar o Groq (`TRANSCRIPTION_PROVIDER=groq`, com `TRANSCRIPTION_FALLBACK=local`):
 
 - Muda a promessa de privacidade: o áudio é enviado para um serviço externo nos EUA.
 - Requer ativação de retenção zero (Zero Data Retention) na conta do Groq.
-- Requer revisão dos textos jurídicos (home, FAQ, política de privacidade) — já ajustados automaticamente via `VITE_TRANSCRIPTION_PROVIDER` no frontend.
-- Reduz a memória do worker (não carrega o modelo Whisper) mas introduz dependência de rede externa e custo por hora de áudio (~US$ 0,04/hora).
+- Troca os textos de privacidade do site no build do frontend, que recebe o mesmo valor.
+- Com fallback `local`, o worker continua carregando o Whisper; só com `none` a memória cai. Introduz dependência de rede externa e custo por hora de áudio (~US$ 0,04/hora).
 
 Pendente: benchmark do Groq com chave de API real fornecida pelo usuário.

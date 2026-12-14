@@ -8,7 +8,7 @@ Esta configuração é independente de provedor. Ela funciona em qualquer VPS Li
 - Frontend Nginx, API, worker, beat, Redis e PostgreSQL sem portas públicas.
 - Rede interna isolada para API, fila e banco.
 - Limites iniciais de 100 MB, 30 minutos, três uploads por hora e um trabalho simultâneo por IP.
-- Whisper `base`, CPU e `int8`.
+- Whisper `small`, CPU, `int8`, beam 1 e sem loudnorm.
 - Migrations Alembic executadas antes de iniciar a API.
 - Health check simples em `/api/v1/health` e readiness de banco, Redis e storage em `/api/v1/ready`.
 - Logs de containers com rotação, volumes persistentes e script de backup PostgreSQL.
@@ -45,8 +45,8 @@ Use a senha gerada tanto em `POSTGRES_PASSWORD` quanto, sem alteração, dentro 
 - `VITE_SUPPORT_EMAIL`: contato público real;
 - `GEMINI_API_KEY`: opcional;
 - IDs AdSense: deixe vazios até existir uma conta aprovada e uma CMP configurada;
-- `TRANSCRIPTION_PROVIDER`: `groq` (padrão) ou `local`;
-- `TRANSCRIPTION_FALLBACK`: `local` (recomendado) ou `none`;
+- `TRANSCRIPTION_PROVIDER`: `local` (padrão; o áudio não sai do servidor) ou `groq` (ver seção 6.1);
+- `TRANSCRIPTION_FALLBACK`: só vale com `groq`; `local` (recomendado) ou `none`;
 - `GROQ_API_KEY`: obrigatório se `TRANSCRIPTION_PROVIDER=groq`;
 - `GROQ_MODEL`: `whisper-large-v3-turbo`;
 - `GROQ_MAX_UPLOAD_MB`: 100 (limite do Groq por arquivo).
@@ -162,9 +162,9 @@ docker compose --env-file .env.production -f compose.production.yml logs worker
 Quando `TRANSCRIPTION_PROVIDER=groq`, o áudio é enviado para o Groq (serviço externo nos EUA) para transcrição. Isso muda a promessa de privacidade do produto:
 
 - Ative a **retenção zero (Zero Data Retention)** na conta do Groq para que o áudio não seja armazenado pelo provedor.
-- Atualize os textos jurídicos (política de privacidade, FAQ) para refletir o envio ao provedor externo — o frontend já ajusta automaticamente via `VITE_TRANSCRIPTION_PROVIDER`.
+- Os textos de privacidade do site (início, FAQ, política) mudam sozinhos: o build do frontend recebe o mesmo `TRANSCRIPTION_PROVIDER` do backend. Reconstrua o frontend ao trocar o valor.
 - Com `TRANSCRIPTION_FALLBACK=local`, uma falha definitiva no Groq recorre ao Whisper local (registre um log de aviso).
-- O worker consome menos memória com Groq (não carrega o modelo Whisper); pode reduzir `mem_limit` do worker se `TRANSCRIPTION_FALLBACK=none` (não altere o valor padrão sem testar).
+- Com `TRANSCRIPTION_FALLBACK=local`, o worker continua carregando o Whisper (reserva). Só com `TRANSCRIPTION_FALLBACK=none` ele deixa de carregar o modelo, e o `mem_limit` pode ser reduzido depois de testado.
 
 ## 7. Atualização e rollback
 
