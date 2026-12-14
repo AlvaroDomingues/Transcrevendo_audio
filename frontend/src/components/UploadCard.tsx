@@ -7,15 +7,18 @@ const accept = ".mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.avi,.mkv,.webm";
 const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "avi", "mkv", "webm"]);
 
 interface Props {
-  onSubmit: (file: File, language: string) => Promise<void>;
+  /** `file` é o que vai para o servidor; `original` é o arquivo escolhido (usado no player). */
+  onSubmit: (file: File, language: string, original: File) => Promise<void>;
   uploading: boolean;
   uploadProgress: number;
   error: string | null;
+  /** Arquivo solto fora do card (em qualquer lugar da página). */
+  droppedFile?: File | null;
 }
 
 const ALLOWED_EXTENSIONS = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "mp4", "mov", "avi", "mkv", "webm"];
 
-export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props) {
+export function UploadCard({ onSubmit, uploading, uploadProgress, error, droppedFile }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("pt");
@@ -44,10 +47,8 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
   };
 
   useEffect(() => {
-    return () => {
-      // Revoga qualquer URL de áudio/vídeo restante ao desmontar
-    };
-  }, []);
+    if (droppedFile) void choose(droppedFile);
+  }, [droppedFile]);
 
   function validateFile(selected: File) {
     const extension = selected.name.split(".").pop()?.toLowerCase() ?? "";
@@ -253,7 +254,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error }: Props
         onClick={async () => {
           if (!file) return;
           const fileToUpload = await resolveFileForUpload(file);
-          await onSubmit(fileToUpload, language);
+          await onSubmit(fileToUpload, language, file);
         }}
         disabled={!file || uploading || !!validationError || extracting}
         className="primary-button mt-5 w-full"

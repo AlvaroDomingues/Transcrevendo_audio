@@ -4,6 +4,7 @@ import { CheckCircle2, Download, FileUp, LockKeyhole, Sparkles, Waves } from "lu
 import { AdSlot } from "../components/AdSlot";
 import { UploadCard } from "../components/UploadCard";
 import { saveToken, uploadTranscription } from "../lib/api";
+import { rememberLocalMedia } from "../lib/localMedia";
 import { publicConfig } from "../lib/publicConfig";
 
 const steps = [
@@ -47,12 +48,14 @@ export function HomePage() {
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [pageDragging, setPageDragging] = useState(false);
-  const submit = async (file: File, language: string) => {
+  const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const submit = async (file: File, language: string, original: File) => {
     setUploading(true);
     setError(null);
     try {
       const job = await uploadTranscription(file, language, setProgress);
       saveToken(job.id, job.access_token);
+      rememberLocalMedia(job.id, original);
       navigate(`/processando/${job.id}`);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Falha ao enviar arquivo.");
@@ -77,9 +80,8 @@ export function HomePage() {
         const file = event.dataTransfer.files[0];
         if (file) {
           setError(null);
-          // Usa o input do UploadCard via ref não é acessível aqui; em vez disso,
-          // dispara o submit diretamente com o arquivo e idioma padrão.
-          void submit(file, "pt");
+          // Só seleciona: validação, idioma e extração continuam passando pelo card.
+          setDroppedFile(file);
         }
       }}
     >
@@ -100,7 +102,13 @@ export function HomePage() {
             <p className="mx-auto mt-4 max-w-2xl text-lg leading-8 text-slate-600">
               Envie seu áudio ou vídeo e receba a transcrição em poucos minutos. Sem cadastro e sem cartão.
             </p>
-            <UploadCard onSubmit={submit} uploading={uploading} uploadProgress={progress} error={error} />
+            <UploadCard
+              onSubmit={submit}
+              uploading={uploading}
+              uploadProgress={progress}
+              error={error}
+              droppedFile={droppedFile}
+            />
           </div>
         </section>
         <section id="como-funciona" className="shell scroll-mt-20 py-14">

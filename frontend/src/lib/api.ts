@@ -20,6 +20,19 @@ export function clearToken(id: string): void {
   sessionStorage.removeItem(`transcription:${id}`);
 }
 
+/** Link de acesso (#t=<token>): guarda o token na sessão e tira o fragmento da URL. */
+export function consumeTokenFromHash(id: string): void {
+  const match = /^#t=([^&]+)/.exec(window.location.hash);
+  if (!match) return;
+  saveToken(id, decodeURIComponent(match[1]));
+  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+}
+
+export function accessLink(id: string): string | null {
+  const token = tokenFor(id);
+  return token ? `${window.location.origin}/resultado/${id}#t=${encodeURIComponent(token)}` : null;
+}
+
 export function uploadTranscription(
   file: File,
   language: string,

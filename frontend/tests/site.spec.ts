@@ -102,3 +102,25 @@ test("menu mobile abre, fecha com Esc e fecha ao navegar", async ({ page }, test
   await expect(page).toHaveURL(/\/guias$/);
   await expect(menu).toBeHidden();
 });
+
+test("soltar arquivo fora do card só seleciona, não envia", async ({ page }) => {
+  let uploads = 0;
+  await page.route("**/api/v1/transcriptions", (route) => {
+    uploads += 1;
+    return route.abort();
+  });
+  await page.goto("/");
+  await page
+    .locator("h1")
+    .first()
+    .evaluate((element) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(["RIFF"], "solto.mp3", { type: "audio/mpeg" }));
+      element.dispatchEvent(
+        new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer }),
+      );
+    });
+  await expect(page.getByText("solto.mp3")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Iniciar transcrição" })).toBeEnabled();
+  expect(uploads).toBe(0);
+});

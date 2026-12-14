@@ -1,36 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clock3, Copy, Download, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
+import { Check, Clock3, Copy, Download, Link2, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
 import { useNavigate, useParams } from "react-router-dom";
-import { downloadJob, enhanceJob, getJob, removeJob } from "../lib/api";
-import type { Job, Segment } from "../lib/types";
+import { TranscriptView } from "../components/TranscriptView";
+import { accessLink, consumeTokenFromHash, downloadJob, enhanceJob, getJob, removeJob } from "../lib/api";
+import { forgetLocalMedia, localMediaFor } from "../lib/localMedia";
+import type { Job } from "../lib/types";
 
 const ORIGINAL_FORMATS = ["txt", "srt", "vtt", "json"] as const;
 const REVIEWED_FORMATS = ["txt", "json"] as const;
 
-function time(value: number): string {
-  const hours = Math.floor(value / 3600);
-  const minutes = Math.floor((value % 3600) / 60);
-  const seconds = Math.floor(value % 60);
-  return `${hours ? `${hours}:` : ""}${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
-}
 function duration(value: number | null): string {
   return value ? `${Math.floor(value / 60)}min ${Math.round(value % 60)}s` : "—";
-}
-function Segments({ segments, timestamps }: { segments: Segment[]; timestamps: boolean }) {
-  return (
-    <div className="space-y-3">
-      {segments.map((segment, index) => (
-        <p key={`${segment.start}-${index}`} className="leading-7 text-slate-700">
-          {timestamps ? (
-            <span className="mr-3 inline-block min-w-14 font-mono text-xs font-semibold text-cobalt">
-              {time(segment.start)}
-            </span>
-          ) : null}
-          {segment.text}
-        </p>
-      ))}
-    </div>
-  );
 }
 
 export function ResultPage() {
@@ -43,7 +23,13 @@ export function ResultPage() {
   const [copied, setCopied] = useState(false);
   const [enhancing, setEnhancing] = useState(false);
   const [userRequestedEnhancement, setUserRequestedEnhancement] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const [media, setMedia] = useState<HTMLMediaElement | null>(null);
+  const localFile = useMemo(() => localMediaFor(id), [id]);
+  const mediaUrl = useMemo(() => (localFile ? URL.createObjectURL(localFile) : null), [localFile]);
+  useEffect(() => () => void (mediaUrl && URL.revokeObjectURL(mediaUrl)), [mediaUrl]);
   const load = useCallback(async () => {
+    consumeTokenFromHash(id);
     try {
       const value = await getJob(id);
       setJob(value);
@@ -89,7 +75,15 @@ export function ResultPage() {
   const remove = async () => {
     if (!window.confirm("Excluir permanentemente esta transcrição?")) return;
     await removeJob(id);
+    forgetLocalMedia(id);
     navigate("/");
+  };
+  const copyAccessLink = async () => {
+    const link = accessLink(id);
+    if (!link) return;
+    await navigator.clipboard.writeText(link);
+    setLinkCopied(true);
+    window.setTimeout(() => setLinkCopied(false), 1800);
   };
   const enhance = async () => {
     if (isAIProcessing) return;
@@ -187,12 +181,31 @@ export function ResultPage() {
               original.
             </div>
           ) : null}
-          <div className="mt-4 min-h-96 rounded-xl border border-line bg-white p-5 sm:p-7">
-            {tab === "raw" && timestamps ? (
-              <Segments segments={job.result.segments} timestamps />
-            ) : (
-              <p className="whitespace-pre-wrap leading-7 text-slate-700">{shownText}</p>
-            )}
+          {mediaUrl ? (
+            <div className="mt-4">
+              {localFile?.type.startsWith("video/") ? (
+                <video
+                  ref={setMedia}
+                  src={mediaUrl}
+                  controls
+                  playsInline
+                  className="max-h-80 w-full rounded-xl bg-black"
+                />
+              ) : (
+                <audio ref={setMedia} src={mediaUrl} controls className="w-full" />
+              )}
+            </div>
+          ) : (
+            <p className="mt-4 text-xs text-slate-500">
+              O player só fica disponível na mesma aba em que o arquivo foi enviado.
+            </p>
+          )}
+          <div className="mt-4">
+            <TranscriptView
+              segments={tab === "raw" && timestamps ? job.result.segments : null}
+              text={shownText}
+              media={tab === "raw" ? media : null}
+            />
           </div>
         </section>
         <aside className="space-y-4">
@@ -200,6 +213,16 @@ export function ResultPage() {
             {copied ? <Check size={17} /> : <Copy size={17} />}
             {copied ? "Copiado" : "Copiar texto"}
           </button>
+          <div className="rounded-xl border border-line p-4">
+            <button onClick={copyAccessLink} className="secondary-button w-full">
+              {linkCopied ? <Check size={17} /> : <Link2 size={17} />}
+              {linkCopied ? "Link copiado" : "Copiar link de acesso"}
+            </button>
+            <p className="mt-2 text-xs leading-5 text-slate-500">
+              Quem tiver este link pode ver e excluir a transcrição até{" "}
+              {new Date(job.expires_at).toLocaleString("pt-BR")}.
+            </p>
+          </div>
           <div className="rounded-xl border border-line p-4">
             <h2 className="font-bold">Baixar {isReviewed ? "versão revisada" : "original"}</h2>
             <div className="mt-3 grid grid-cols-2 gap-2">
