@@ -4,7 +4,7 @@ from unittest.mock import MagicMock, patch
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models import TranscriptionJob
-from app.services.security import hash_value
+from app.services.security import hash_ip
 
 
 def create_job(client, wav_bytes):
@@ -64,7 +64,7 @@ def test_trusted_proxy_header_separates_rate_limit_identity(client, wav_bytes):
         with SessionLocal() as db:
             job = db.get(TranscriptionJob, response.json()["id"])
             assert job
-            assert job.client_ip_hash == hash_value("203.0.113.25")
+            assert job.client_ip_hash == hash_ip("203.0.113.25", settings.ip_hash_secret)
     finally:
         settings.trust_proxy_headers = original
 
@@ -121,3 +121,32 @@ def test_queue_failure_removes_job_and_returns_503(client, wav_bytes):
         )
     assert response.status_code == 503
     assert response.json()["detail"] == "Fila de processamento indisponível. Tente novamente em instantes."
+
+
+def test_enhance_returns_409_when_ai_already_queued(client, wav_bytes):
+    """(d) segunda chamada com ai_status='queued' → 409."""
+    from app.core.config import settings
+    from app.core.database import SessionLocal
+    from app.models import JobStatus, TranscriptionJob, TranscriptionResult
+
+    settings.gemini_api_key = "test-key"
+    created = create_job(client, wav_bytes)
+    with SessionLocal() as db:
+        job = db.get(TranscriptionJob, created["id"])
+        job.status = JobStatus.completed
+        db.add(
+            TranscriptionResult(
+                job_id=job.id,
+                raw_text="texto de teste.",
+                ai_status="queued",
+            )
+        )
+        db.commit()
+    headers = {"X-Transcription-Token": created["access_token"]}
+    with patch("app.api.transcriptions.enhance_result.delay"):
+        response = client.post(
+            f"/api/v1/transcriptions/{created['id']}/enhance",
+            headers=headers,
+            json={"actions": ["review"]},
+        )
+    assert response.status_code == 409

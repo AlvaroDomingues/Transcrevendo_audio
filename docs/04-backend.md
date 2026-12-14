@@ -99,7 +99,9 @@ Não existe camada de application service ou repositório. Endpoints e tarefas s
 | `services.storage` | `StorageService`, `LocalStorageService`, `storage` | Paths e remoção segura | pathlib, shutil, settings |
 | `services.media` | `sniff_media`, `probe_media`, `preprocess_audio`, tipos/constantes | Validação e conversão | filetype, FFprobe, FFmpeg |
 | `services.export` | `_timestamp`, `to_srt`, `to_vtt`, `to_json` | Serialização de download | json |
-| `providers.transcription` | `TranscriptionData`, `TranscriptionProvider`, `FasterWhisperProvider`, `provider` | Inferência Whisper | faster-whisper, settings |
+| `providers.base` | `TranscriptionData`, `TranscriptionProvider` | Contrato base de provedores | stdlib |
+| `providers.groq` | `GroqProvider`, `GroqUnavailableError`, `groq` | Transcrição externa via Groq API | httpx, pydantic, subprocess |
+| `providers.transcription` | `TranscriptionData`, `TranscriptionProvider`, `FasterWhisperProvider`, `FallbackProvider`, `provider` | Inferência Whisper + fallback Groq/local | faster-whisper, settings |
 | `providers.gemini` | `GeminiUnavailableError`, `GeminiProvider`, `gemini` | Integração textual externa | httpx, settings |
 | `workers.celery_app` | `celery_app` | Broker/backend e beat | Celery, settings |
 | `workers.tasks` | `update_job`, `transcribe_job`, `enhance_result`, `cleanup_expired` | Processamento assíncrono | DB, services, providers |

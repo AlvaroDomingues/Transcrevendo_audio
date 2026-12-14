@@ -32,20 +32,32 @@ A chamada usa HTTP síncrono e timeout de 90 s dentro da tarefa. Não há retry,
 
 ## Limpeza e expiração
 
-`cleanup_expired` seleciona todos os jobs com `expires_at <= now`, remove cada `stored_filename`, atribui `expired`, chama `db.delete` e commita o lote. Resultados caem por cascade ORM. Como atribuição e DELETE estão na mesma transação, `expired` não permanece consultável. Workdirs órfãos não são varridos; apenas o nome original conhecido pelo job é removido.
+`cleanup_expired` seleciona todos os jobs com `expires_at <= now`, remove cada `stored_filename`, atribui `expired`, chama `db.delete` e commita o lote. Resultados caem por cascade ORM. Como atribuição e DELETE estão na mesma transação, `expired` não permanece consultável.
+
+A nova task periódica `reconcile_jobs` (beat a cada 10 min) varre:
+- jobs em estado ativo (`pending`, `validating`, `preprocessing`, `transcribing`, `post_processing`) com `updated_at` mais antigo que `task_time_limit + 15 min` → marcam `failed` com a mensagem "O processamento foi interrompido. Envie o arquivo novamente." e o arquivo bruto é apagado;
+- arquivos soltos na raiz do storage com mais de 2 horas que não pertencem a nenhum job → apagados;
+- diretórios `job-*` com mais de 2 horas → apagados com `storage.delete_workdir`.
+
+Registra um log estruturado `reconcile_done` com as contagens.
+
+Workdirs órfãos não são varridos pelo `cleanup_expired`; apenas o nome original conhecido pelo job é removido.
 
 ## Concorrência, confirmação e falhas
 
 - `concurrency=1` limita uma tarefa por container no Compose; não há roteamento entre filas de transcrição, IA e limpeza.
 - `worker_prefetch_multiplier=1` reduz reserva antecipada de mensagens pesadas.
-- `task_acks_late=true` pode permitir redelivery após queda antes do ack. O fluxo não é idempotente: nova inserção do resultado viola a unicidade se uma tentativa anterior já o criou.
+- `task_acks_late=true` pode permitir redelivery após queda antes do ack. A idempotência no início de `transcribe_job` protege contra reentrega: jobs já em `completed`/`failed` ou em estado ativo com `updated_at` recente (< 2 min) são pulados com log `transcription_duplicate_skipped`.
 - `transcribe_job` declara `autoretry_for=()` e `max_retries=0`.
+- `broker_transport_options.visibility_timeout` = `max_duration_minutes * 60 * 3 + 1800` s (pior caso RTF 3x + 30 min de margem).
+- `task_time_limit` (hard) = `max_duration_minutes * 60 * 3` s; `task_soft_time_limit` = 0,9 × hard. Ambas definidas na task `transcribe_job`.
+- `SoftTimeLimitExceeded` é capturado: o job vira `failed` com "O processamento excedeu o tempo máximo." e arquivos são apagados no `finally`.
 - Exceção em validação/conversão/transcrição marca `failed`; erro de mídia é exibível, demais erros recebem mensagem genérica.
-- Morte abrupta do processo impede blocos `finally`, podendo deixar original/workdir.
+- Morte abrupta do processo impede blocos `finally`, podendo deixar original/workdir. O `reconcile_jobs` limpa esses resíduos.
 - Falha entre os dois commits finais pode deixar job em `post_processing` com resultado.
 - Falha de DB dentro do handler de erro pode impedir a marcação `failed`.
 - Falha não convertida em `GeminiUnavailableError` pode deixar `ai_status=processing`.
-- Não há DLQ, timeout Celery (`soft_time_limit`/`time_limit`), revogação no DELETE ou monitoramento de stuck jobs.
+- Não há DLQ nem revogação no DELETE.
 
 ## Separação dos cinco mecanismos
 

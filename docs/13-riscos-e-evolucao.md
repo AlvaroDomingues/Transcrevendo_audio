@@ -84,4 +84,15 @@ Sem Alembic, backup e reconciliação de arquivo, a evolução do schema e a gar
 
 ## Pontos não determinados
 
-**Não identificado:** ambiente de produção real, domínio/TLS, política de backup, volume de tráfego, SLO/SLA, hardware alvo, custo, região dos dados, configuração externa de firewall/proxy, versão de schema já implantada, política de logs, observabilidade externa e condições contratuais do Gemini. As estimativas/recomendações do README não comprovam que esses elementos estejam implantados.
+**Não identificado:** ambiente de produção real, domínio/TLS, política de backup, volume de tráfego, SLO/SLA, hardware alvo, custo, região dos dados, configuração externa de firewall/proxy, versão de schema já implantada, política de logs, observabilidade externa e condições contratuais do Gemini e Groq. As estimativas/recomendações do README não comprovam que esses elementos estejam implantados.
+
+### Decisão de produto: Groq como provedor de transcrição
+
+A Etapa 13 implementou o `GroqProvider` como **opção**. O padrão é `TRANSCRIPTION_PROVIDER=local` (decisão do responsável pelo projeto em 14/12/2026). Ligar o Groq (`TRANSCRIPTION_PROVIDER=groq`, com `TRANSCRIPTION_FALLBACK=local`):
+
+- Muda a promessa de privacidade: o áudio é enviado para um serviço externo nos EUA.
+- Requer ativação de retenção zero (Zero Data Retention) na conta do Groq.
+- Troca os textos de privacidade do site no build do frontend, que recebe o mesmo valor.
+- Com fallback `local`, o worker continua carregando o Whisper; só com `none` a memória cai. Introduz dependência de rede externa e custo por hora de áudio (~US$ 0,04/hora).
+
+Pendente: benchmark do Groq com chave de API real fornecida pelo usuário.

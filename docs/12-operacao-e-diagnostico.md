@@ -13,7 +13,7 @@
 | `failed` | último marco | worker | `error_message` disponível |
 | `expired` | variável | cleanup | Efêmero; job é deletado no mesmo commit |
 
-Um job parado não tem timeout/watchdog. Confirme logs, tarefa ativa, processo worker, arquivo e timestamps antes de intervir.
+`updated_at` é atualizado a cada transição de status e a cada gravação de progresso durante a transcrição (heartbeat). Um job parado além de `task_time_limit + 15 min` é considerado travado e é recuperado pela task `reconcile_jobs`.
 
 ## Saúde de cada serviço
 
@@ -32,7 +32,23 @@ curl.exe -f http://localhost:3000/
 curl.exe -f http://localhost:3000/api/v1/health
 ```
 
-No PowerShell, `curl.exe` evita o alias histórico de `Invoke-WebRequest`. Dentro do container, o health usa `curl` instalado na imagem backend.
+No PowerShell, `curl.exe` evita o alias histórico de `Invoke-WebRequest`. Dentro do container, o health usa `curl` instalada na imagem backend.
+
+## Reconciliação de jobs travados (`reconcile_jobs`)
+
+Rodada pelo beat a cada 10 min, a task `reconcile_jobs` recupera jobs que pararam de dar sinal de vida e limpa resíduos do storage. Pode ser disparada manualmente para teste ou operação:
+
+```bash
+docker compose exec worker celery -A app.workers.celery_app.celery_app call app.workers.tasks.reconcile_jobs
+```
+
+O que ela faz:
+1. Jobs em estado ativo (`pending`, `validating`, `preprocessing`, `transcribing`, `post_processing`) com `updated_at` mais antigo que `task_time_limit + 15 min` → `failed`, com a mensagem "O processamento foi interrompido. Envie o arquivo novamente.", e o arquivo bruto apagado;
+2. Arquivos soltos na raiz do storage com mais de 2 horas que não pertencem a nenhum job → apagados;
+3. Diretórios `job-*` com mais de 2 horas → apagados com `storage.delete_workdir`;
+4. Retorna contagens e registra o log estruturado `reconcile_done`.
+
+Para testar o caminho de job travado, ajuste temporariamente `updated_at` do job no banco para um valor antigo (ex: `NOW() - INTERVAL '7 hours'`), rode o `reconcile_jobs` e confirme que o job vira `failed` e o arquivo desaparece de `/data/uploads`. Volte o limite ao valor normal depois.
 
 ## Logs
 

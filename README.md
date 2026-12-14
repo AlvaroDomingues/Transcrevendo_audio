@@ -25,12 +25,13 @@ Nginx ──► FastAPI ──► PostgreSQL
             Redis ──► Celery worker
                          │
                 FFprobe → FFmpeg → TranscriptionProvider
-                                      └─ FasterWhisperProvider
+                                      ├─ GroqProvider (padrão, áudio → Groq)
+                                      └─ FasterWhisperProvider (fallback local)
                          │
                          └─ GeminiProvider (opcional, somente texto)
 ```
 
-Fluxo: `POST /transcriptions` salva arquivo com nome aleatório → cria trabalho → publica tarefa → worker valida duração/integridade → converte para WAV mono 16 kHz → transcreve → salva texto/segmentos → remove mídia e temporários → frontend consulta status → copia ou exporta → usuário exclui ou limpeza expira trabalho.
+Fluxo: `POST /transcriptions` salva arquivo com nome aleatório → cria trabalho → publica tarefa → worker valida duração/integridade → converte para WAV mono 16 kHz → TranscriptionProvider (Groq padrão com Opus/segmentação, ou Whisper local como fallback) → salva texto/segmentos → remove mídia e temporários → frontend consulta status → copia ou exporta → usuário exclui ou limpeza expira trabalho.
 
 Arquitetura é monólito modular com processos separados para API e worker. `TranscriptionProvider` e `StorageService` isolam Whisper e disco, permitindo API externa, GPU ou S3 depois.
 
@@ -105,6 +106,8 @@ celery -A app.workers.celery_app.celery_app worker --beat --loglevel=info --conc
 | `WHISPER_DEVICE` | `cpu` | `cpu` ou `cuda` |
 | `WHISPER_COMPUTE_TYPE` | `int8` | Quantização; GPU costuma usar `float16` |
 | `WHISPER_VAD_FILTER` | `true` | Filtra silêncio |
+| `WHISPER_BEAM_SIZE` | `1` | 1 é mais rápido; 5 custa ~2x o tempo com ganho pequeno |
+| `AUDIO_LOUDNORM` | `false` | Normaliza volume antes de transcrever (mais lento) |
 | `MAX_FILE_SIZE_MB` | `500` | Limite de upload |
 | `MAX_DURATION_MINUTES` | `120` | Limite validado por FFprobe |
 | `TRANSCRIPTION_RETENTION_HOURS` | `24` | Expiração automática |
@@ -112,6 +115,12 @@ celery -A app.workers.celery_app.celery_app worker --beat --loglevel=info --conc
 | `MAX_CONCURRENT_JOBS_PER_IP` | `2` | Trabalhos ativos por IP |
 | `GEMINI_API_KEY` | vazio | Habilita melhorias por IA |
 | `GEMINI_MODEL` | `gemini-3.1-flash-lite` | Modelo Gemini estável |
+| `TRANSCRIPTION_PROVIDER` | `local` | `local` (Whisper no servidor) ou `groq` (externo, EUA) |
+| `TRANSCRIPTION_FALLBACK` | `local` | Só com `groq`: `local` (tenta Whisper se Groq falhar) ou `none` |
+| `GROQ_API_KEY` | vazio | Chave do Groq para transcrição externa |
+| `GROQ_MODEL` | `whisper-large-v3-turbo` | Modelo de transcrição do Groq |
+| `GROQ_MAX_UPLOAD_MB` | `100` | Limite de arquivo por requisição ao Groq |
+| `log_level` | `INFO` | Nível de log |
 
 ## Gemini opcional
 
@@ -125,6 +134,18 @@ Fontes: [modelo](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-l
 4. Reinicie API e worker.
 
 Sem chave, transcrição/exportações continuam funcionando. Endpoint de melhoria responde `503` com mensagem clara. Somente texto original vai ao Gemini após clique explícito; mídia nunca vai. Versão revisada é separada e marcada como IA.
+
+## Groq opcional (provedor de transcrição)
+
+O `GroqProvider` transcreve áudio via API externa (whisper-large-v3-turbo, ~US$ 0,04/hora de áudio). Quando `TRANSCRIPTION_PROVIDER=groq`, o áudio é enviado ao Groq (EUA); o Whisper local fica como fallback se `TRANSCRIPTION_FALLBACK=local`. Limite de 100 MB por arquivo; arquivos maiores são divididos em segmentos de até 20 min com deslocamento de tempo corrigido.
+
+1. Crie chave no [Console Groq](https://console.groq.com/).
+2. Ative a **retenção zero (Zero Data Retention)** na conta do Groq para que o áudio não seja armazenado pelo provedor.
+3. Defina `GROQ_API_KEY` em `.env.production`; nunca envie ao Git.
+4. Defina `TRANSCRIPTION_PROVIDER=groq`. Os textos de privacidade do site mudam no próximo build do frontend, que recebe o mesmo valor.
+5. Reconstrua o frontend e reinicie API e worker.
+
+O padrão é `local`: o Groq só é usado se `TRANSCRIPTION_PROVIDER=groq`. Sem `GROQ_API_KEY`, cada job falha no Groq e recorre ao Whisper local (se `TRANSCRIPTION_FALLBACK=local`); o worker registra `groq_selected_without_api_key` ao iniciar.
 
 ## API
 

@@ -1,5 +1,5 @@
 from datetime import UTC, datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from app.core.config import settings
 from app.core.database import SessionLocal
@@ -99,7 +99,9 @@ def test_download_txt_and_subtitles(client):
 
 
 def test_rate_limit_returns_429(client, wav_bytes):
-    with patch("app.api.transcriptions.redis_client.incr", return_value=settings.max_uploads_per_hour + 1):
+    mock_pipe = MagicMock()
+    mock_pipe.execute.return_value = [True, settings.max_uploads_per_hour + 1]
+    with patch("app.api.transcriptions.redis_client.pipeline", return_value=mock_pipe):
         response = client.post(
             "/api/v1/transcriptions",
             files={"file": ("fala.wav", wav_bytes, "audio/wav")},

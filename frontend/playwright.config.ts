@@ -6,12 +6,14 @@ export default defineConfig({
   retries: 0,
   reporter: "line",
   webServer: {
-    command: "npm run preview -- --host 127.0.0.1 --port 4173",
-    url: "http://127.0.0.1:4173",
-    reuseExistingServer: true,
+    command: "node scripts/serve-dist.mjs",
+    env: { PORT: "4180" },
+    url: "http://127.0.0.1:4180",
+    // Nunca reaproveitar: um servidor antigo nessa porta testaria um build diferente.
+    reuseExistingServer: false,
   },
   use: {
-    baseURL: "http://127.0.0.1:4173",
+    baseURL: "http://127.0.0.1:4180",
     trace: "retain-on-failure",
   },
   projects: [

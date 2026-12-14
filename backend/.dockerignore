@@ -1,0 +1,9 @@
+tests/
+tests/**
+*.pyc
+__pycache__/
+.pytest_cache/
+.venv/
+storage/
+.env
+.env.production

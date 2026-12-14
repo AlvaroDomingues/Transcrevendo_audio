@@ -11,6 +11,11 @@ def hash_value(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
+def hash_ip(ip: str, secret: str) -> str:
+    """Hash do IP com chave secreta para proteger contra abuso sem expor o IP bruto."""
+    return hmac.new(secret.encode("utf-8"), ip.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 def token_matches(token: str, expected_hash: str) -> bool:
     return hmac.compare_digest(hash_value(token), expected_hash)
 
