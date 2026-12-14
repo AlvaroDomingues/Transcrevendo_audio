@@ -20,3 +20,4 @@ frontend/playwright-report/
 .DS_Store
 samples/
 backend/.venv/
+frontend/dist-ssr/

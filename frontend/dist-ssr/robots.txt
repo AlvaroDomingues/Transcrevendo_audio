@@ -1,5 +1,0 @@
-User-agent: *
-Allow: /
-Disallow: /processando/
-Disallow: /resultado/
-Sitemap: http://localhost:3000/sitemap.xml
