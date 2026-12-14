@@ -1,61 +1,35 @@
 import { useEffect, useRef, useState } from "react";
 import { FileAudio2, Menu, X } from "lucide-react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
-import { guidesBySlug } from "../lib/guides";
-import { publicConfig } from "../lib/publicConfig";
+import { pageMeta } from "../lib/pageMeta";
 
 const navClass = ({ isActive }: { isActive: boolean }) =>
   `text-sm font-semibold transition hover:text-cobalt ${isActive ? "text-cobalt" : "text-slate-600"}`;
 
-const legalTitles: Record<string, string> = {
-  "/privacidade": "Política de privacidade",
-  "/termos": "Termos de uso",
-  "/cookies": "Política de cookies",
-  "/precisao": "Aviso sobre precisão",
-  "/contato": "Contato",
-};
+function setMeta(selector: string, attribute: string, value: string) {
+  let element = document.head.querySelector<HTMLElement>(selector);
+  if (!element) {
+    const match = /^(meta|link)\[(\w+(?::\w+)?)="([^"]+)"\]$/.exec(selector);
+    if (!match) return;
+    element = document.createElement(match[1]);
+    element.setAttribute(match[2], match[3]);
+    document.head.append(element);
+  }
+  element.setAttribute(attribute, value);
+}
 
+/** Mantém título, descrição, canonical e robots iguais aos da página pré-renderizada. */
 function RouteMetadata() {
   const { pathname } = useLocation();
   useEffect(() => {
-    const guide = pathname.startsWith("/guias/") ? guidesBySlug[pathname.split("/").pop() || ""] : null;
-    const privatePage = pathname.startsWith("/processando/") || pathname.startsWith("/resultado/");
-    const pageTitle =
-      guide?.title ||
-      legalTitles[pathname] ||
-      (pathname === "/guias" ? "Guias de transcrição e legendas" : "");
-    const description =
-      guide?.description ||
-      "Transcreva áudio e vídeo em texto, sem cadastro. Exporte em TXT, SRT, VTT ou JSON.";
-    const url = `${publicConfig.publicUrl}${pathname}`;
-
-    document.title = pageTitle
-      ? `${pageTitle} | Transcreve`
-      : "Transcreve — Transcrição de áudio e vídeo sem cadastro";
-    document.querySelector<HTMLMetaElement>('meta[name="description"]')?.setAttribute("content", description);
-    document.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.setAttribute("content", url);
-    document
-      .querySelector<HTMLMetaElement>('meta[property="og:title"]')
-      ?.setAttribute("content", document.title);
-    document
-      .querySelector<HTMLMetaElement>('meta[property="og:description"]')
-      ?.setAttribute("content", description);
-
-    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (!canonical) {
-      canonical = document.createElement("link");
-      canonical.rel = "canonical";
-      document.head.append(canonical);
-    }
-    canonical.href = url;
-
-    let robots = document.querySelector<HTMLMetaElement>('meta[name="robots"]');
-    if (!robots) {
-      robots = document.createElement("meta");
-      robots.name = "robots";
-      document.head.append(robots);
-    }
-    robots.content = privatePage ? "noindex,nofollow" : "index,follow";
+    const meta = pageMeta(pathname);
+    document.title = meta.title;
+    setMeta('meta[name="description"]', "content", meta.description);
+    setMeta('meta[property="og:title"]', "content", meta.title);
+    setMeta('meta[property="og:description"]', "content", meta.description);
+    setMeta('meta[property="og:url"]', "content", meta.canonical);
+    setMeta('link[rel="canonical"]', "href", meta.canonical);
+    setMeta('meta[name="robots"]', "content", meta.indexable ? "index,follow" : "noindex,nofollow");
   }, [pathname]);
   return null;
 }
@@ -63,6 +37,7 @@ function RouteMetadata() {
 export function Layout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const { pathname } = useLocation();
 
   // Fecha o menu ao trocar de rota
@@ -77,9 +52,10 @@ export function Layout() {
       if (event.key === "Escape") setMenuOpen(false);
     };
     const handleClick = (event: MouseEvent) => {
-      if (menuButtonRef.current && !menuButtonRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
+      // Cliques no botão ou dentro do menu não contam como "fora": senão o menu some antes do link navegar.
+      const target = event.target as Node;
+      if (menuButtonRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      setMenuOpen(false);
     };
     document.addEventListener("keydown", handleKey);
     document.addEventListener("mousedown", handleClick);
@@ -155,7 +131,7 @@ export function Layout() {
           <button
             ref={menuButtonRef}
             className="sm:hidden inline-flex items-center justify-center rounded-lg border border-line bg-white px-3 text-slate-600 hover:bg-blue-50"
-            aria-label="Abrir menu"
+            aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
             onClick={() =>
@@ -171,6 +147,7 @@ export function Layout() {
         </div>
         {menuOpen && (
           <div
+            ref={menuRef}
             id="mobile-menu"
             className="sm:hidden border-b border-line bg-white"
             role="navigation"

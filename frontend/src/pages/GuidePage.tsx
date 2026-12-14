@@ -22,6 +22,7 @@ export function GuidesIndexPage() {
             <Link
               className="mt-5 inline-flex items-center gap-2 font-semibold text-cobalt"
               to={`/guias/${guide.slug}`}
+              aria-label={`Ler guia: ${guide.title}`}
             >
               Ler guia <ArrowRight size={17} aria-hidden="true" />
             </Link>

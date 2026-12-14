@@ -1,68 +1,84 @@
-import { readFile, writeFile, mkdir } from "fs/promises";
-import { join } from "path";
+// Gera o HTML estático das rotas públicas a partir das próprias páginas React.
+// Roda depois de `vite build` (cliente em dist/) e `vite build --ssr` (dist-ssr/).
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 const root = process.cwd();
 const dist = join(root, "dist");
+const { render, pageMeta, publicPaths, structuredData } = await import(
+  pathToFileURL(join(root, "dist-ssr", "entry-server.js")).href
+);
 
-// Rotas públicas para pré-renderizar (sem parâmetros dinâmicos)
-const publicRoutes = [
-  { path: "/", title: "Transcreve — Transcrição de áudio e vídeo sem cadastro", desc: "Transcreva áudio e vídeo em texto, sem cadastro e sem cartão. Exporte em TXT, SRT, VTT ou JSON." },
-  { path: "/privacidade", title: "Política de privacidade | Transcreve", desc: "Saiba como seus dados são tratados no Transcreve." },
-  { path: "/termos", title: "Termos de uso | Transcreve", desc: "Termos de uso do Transcreve." },
-  { path: "/cookies", title: "Política de cookies | Transcreve", desc: "Política de cookies do Transcreve." },
-  { path: "/precisao", title: "Aviso sobre precisão | Transcreve", desc: "Aviso sobre precisão da transcrição automática." },
-  { path: "/contato", title: "Contato | Transcreve", desc: "Entre em contato com o Transcreve." },
-  { path: "/guias", title: "Guias de transcrição e legendas | Transcreve", desc: "Guias para transcrição e legendas." },
-  { path: "/guias/transcrever-audio", title: "Como transcrever áudio | Transcreve", desc: "Guia passo a passo para transcrever arquivos de áudio." },
-  { path: "/guias/video-para-legenda", title: "Vídeo para legenda | Transcreve", desc: "Como converter vídeo em legendas SRT e VTT." },
-  { path: "/guias/txt-srt-vtt", title: "Formatos TXT, SRT e VTT | Transcreve", desc: "Diferenças entre os formatos de exportação." },
-  { path: "/guias/melhorar-transcricao", title: "Melhorar transcrição com IA | Transcreve", desc: "Como usar a revisão por IA (Gemini) na sua transcrição." },
-  { path: "/guias/limites-reconhecimento-voz", title: "Limites do reconhecimento de voz | Transcreve", desc: "O que pode afetar a precisão da transcrição automática." },
-  { path: "/guias/formatos-suportados", title: "Formatos suportados | Transcreve", desc: "Lista de formatos de áudio e vídeo aceitos." },
-];
-
-function escapeXml(value) {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+function escapeHtml(value) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
-async function prerender() {
-  const baseHtml = await readFile(join(dist, "index.html"), "utf-8");
-  const jsMatch = baseHtml.match(/<script type="module"[^>]*src="([^"]+)"/);
-  const cssMatch = baseHtml.match(/<link rel="stylesheet"[^>]*href="([^"]+)"/);
+function replaceOnce(html, pattern, replacement, label) {
+  if (!pattern.test(html)) throw new Error(`Modelo dist/index.html sem ${label}.`);
+  return html.replace(pattern, () => replacement);
+}
 
-  for (const { path, title, desc } of publicRoutes) {
-    const routeDir = path === "/" ? dist : join(dist, path.slice(1));
-    await mkdir(routeDir, { recursive: true });
+const template = await readFile(join(dist, "index.html"), "utf-8");
+// Casca sem conteúdo para as rotas que só existem no navegador (/processando, /resultado, 404).
+await copyFile(join(dist, "index.html"), join(dist, "spa.html"));
 
-    let html = `<!doctype html>
-<html lang="pt-BR">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>${escapeXml(title)}</title>
-    <meta name="description" content="${escapeXml(desc)}" />
-    <meta name="theme-color" content="#ffffff" />
-    <meta property="og:type" content="website" />
-    <meta property="og:locale" content="pt_BR" />
-    <meta property="og:title" content="${escapeXml(title)}" />
-    <meta property="og:description" content="${escapeXml(desc)}" />
-    <meta property="og:url" content="http://localhost:3000${path}" />
-    <link rel="canonical" href="http://localhost:3000${path}" />
-    ${cssMatch ? `<link rel="stylesheet" href="${cssMatch[1]}" />` : ""}
-    <script type="application/ld+json" src="/transcreve.jsonld"></script>
-  </head>
-  <body>
-    <div id="root">${escapeXml(title)}</div>
-    <script type="module" src="${jsMatch ? jsMatch[1] : "/src/main.tsx"}"></script>
-  </body>
-</html>`;
-
-    await writeFile(join(routeDir, "index.html"), html);
-    console.log(`Prerenderizado: ${path}`);
+for (const path of publicPaths) {
+  const meta = pageMeta(path);
+  const body = await render(path);
+  let html = template;
+  html = replaceOnce(html, /<title>[^<]*<\/title>/, `<title>${escapeHtml(meta.title)}</title>`, "<title>");
+  html = replaceOnce(
+    html,
+    /<meta name="description" content="[^"]*" \/>/,
+    `<meta name="description" content="${escapeHtml(meta.description)}" />\n    <meta name="robots" content="index,follow" />`,
+    "description",
+  );
+  html = replaceOnce(
+    html,
+    /<meta property="og:title" content="[^"]*" \/>/,
+    `<meta property="og:title" content="${escapeHtml(meta.title)}" />`,
+    "og:title",
+  );
+  html = replaceOnce(
+    html,
+    /<meta property="og:description" content="[^"]*" \/>/,
+    `<meta property="og:description" content="${escapeHtml(meta.description)}" />`,
+    "og:description",
+  );
+  html = replaceOnce(
+    html,
+    /<meta property="og:url" content="[^"]*" \/>/,
+    `<meta property="og:url" content="${escapeHtml(meta.canonical)}" />`,
+    "og:url",
+  );
+  html = replaceOnce(
+    html,
+    /<link rel="canonical" href="[^"]*" \/>/,
+    `<link rel="canonical" href="${escapeHtml(meta.canonical)}" />`,
+    "canonical",
+  );
+  if (path === "/") {
+    // Bloco de dados (não executável): a CSP não se aplica a ele.
+    html = html.replace(
+      "</head>",
+      `  <script type="application/ld+json">${structuredData()}</script>\n  </head>`,
+    );
   }
-}
+  html = replaceOnce(
+    html,
+    /<div id="root"><\/div>/,
+    `<div id="root" data-prerendered="${escapeHtml(path)}">${body}</div>`,
+    "#root",
+  );
 
-prerender().then(() => console.log("Pré-renderização concluída.")).catch((err) => {
-  console.error("Erro na pré-renderização:", err);
-  process.exit(1);
-});
+  const dir = path === "/" ? dist : join(dist, path.slice(1));
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, "index.html"), html);
+  console.log(`Pré-renderizado: ${path} (${body.length} caracteres de conteúdo)`);
+}
+console.log("Pré-renderização concluída.");

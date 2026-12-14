@@ -1,4 +1,4 @@
-import { useParams } from "react-router-dom";
+import { useLocation } from "react-router-dom";
 import { publicConfig } from "../lib/publicConfig";
 
 const pages: Record<string, { title: string; body: React.ReactNode }> = {
@@ -119,7 +119,8 @@ const pages: Record<string, { title: string; body: React.ReactNode }> = {
 };
 
 export function LegalPage() {
-  const { page = "privacidade" } = useParams();
+  // Cada página legal tem rota própria (/privacidade, /termos...): o conteúdo vem do caminho.
+  const page = useLocation().pathname.replace(/^\/+|\/+$/g, "");
   const content = pages[page] ?? pages.privacidade;
   return (
     <article className="prose-page shell max-w-3xl py-14">

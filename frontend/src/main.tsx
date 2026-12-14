@@ -4,8 +4,17 @@ import App from "./App";
 import "@fontsource-variable/inter";
 import "./index.css";
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const container = document.getElementById("root")!;
+const app = (
   <React.StrictMode>
     <App />
-  </React.StrictMode>,
+  </React.StrictMode>
 );
+const currentPath = window.location.pathname.replace(/(.)\/+$/, "$1");
+
+// Páginas pré-renderizadas reaproveitam o HTML; as demais (casca vazia) renderizam do zero.
+if (container.dataset.prerendered === currentPath) {
+  ReactDOM.hydrateRoot(container, app);
+} else {
+  ReactDOM.createRoot(container).render(app);
+}
