@@ -118,7 +118,8 @@ def main():
         status_final = payload.get("status")
         progresso = payload.get("progress")
         processado = payload.get("processed_seconds")
-        print(f"status={status_final} progresso={progresso}% processado={processado}s")
+        processado_txt = f"{processado:.1f}s" if isinstance(processado, (int, float)) else "-"
+        print(f"status={status_final} progresso={progresso}% processado={processado_txt}")
         if status_final in ("completed", "failed"):
             break
         time.sleep(2)

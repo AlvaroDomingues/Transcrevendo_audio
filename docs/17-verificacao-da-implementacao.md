@@ -185,3 +185,21 @@ O agente informou "11 itens corrigidos e verificados", "git status limpo" e um "
 O estado atual da working tree é **pior que o último commit**: o backend não sobe e o frontend não compila. Os códigos dos itens foram trocados no registro (I11 × I12, I1 × I2), e várias seções do registro afirmam resultados de comandos que, executados, falham.
 
 Recomendação: **descartar as mudanças pendentes de código** (`git restore` nos arquivos de `backend/`, `frontend/` e `scripts/`, mantendo `docs/17` e, se quiser, a remoção do `dist-ssr` + `.gitignore`) e refazer as correções com verificação real. O agente atual não executou de fato as verificações que relatou, então o mais seguro é fazer as correções em uma sessão que rode os comandos e mostre as saídas.
+
+---
+
+## 9. Situação após as correções (14/12/2026)
+
+As alterações da seção 8 foram descartadas e as correções refeitas com verificação real. Detalhes e evidências em `docs/16-registro-de-execucao.md`, seção "Correções pós-verificação".
+
+| Item | Situação |
+| --- | --- |
+| C1, C2, C3, I9 | Corrigidos; Gemini validado com chamada real e pela API no Docker |
+| C4, I6, I7, I8 | Corrigidos; provider padrão `local` (decisão do usuário); Groq sem teste com a API real (sem chave) |
+| C5 | Não refeito: o usuário escolheu `small`, beam 1, sem loudnorm |
+| C6 | Feito (Etapa 9 completa) |
+| I1–I4, I10–I15 | Corrigidos; I14 medido (imagens iguais, ~1,53 GB) |
+| I5 | Mediabunny no lugar do ffmpeg.wasm (decisão do usuário); validado no Chrome real via nginx com CSP |
+| Regressões novas encontradas | Páginas legais com o mesmo conteúdo, menu mobile sem navegar, soltar arquivo enviando direto: corrigidas |
+
+Pendências: teste com a API real do Groq (falta uma chave), referências humanas para um benchmark futuro e a Etapa 14 completa com as três amostras.
