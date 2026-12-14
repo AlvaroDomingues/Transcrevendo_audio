@@ -27,7 +27,7 @@ function escapeXml(value) {
 
 async function prerender() {
   const baseHtml = await readFile(join(dist, "index.html"), "utf-8");
-  const jsMatch = baseHtml.match(/<script type="module" src="([^"]+)" \/><\/script>/);
+  const jsMatch = baseHtml.match(/<script type="module"[^>]*src="([^"]+)"/);
 
   for (const { path, title, desc } of publicRoutes) {
     const routeDir = path === "/" ? dist : join(dist, path.slice(1));
