@@ -1,3 +1,5 @@
+import shutil
+import subprocess
 from unittest.mock import patch
 
 import fakeredis
@@ -108,3 +110,17 @@ def test_invalid_language_does_not_consume_rate_limit(client, wav_bytes, monkeyp
     )
     assert response.status_code == 422
     assert not list(fake.scan_iter("upload-rate:*"))
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg não instalado")
+def test_audio_only_webm_from_browser_is_accepted(tmp_path):
+    """O navegador envia WebM só com Opus (extração no cliente): precisa passar na validação."""
+    from app.services.media import sniff_media
+
+    path = tmp_path / "audio.webm"
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=duration=1",
+         "-ac", "1", "-c:a", "libopus", "-b:a", "32k", str(path)],
+        check=True,
+    )
+    assert sniff_media(path, "audio/webm", "reuniao.webm") in {"video/webm", "audio/webm"}

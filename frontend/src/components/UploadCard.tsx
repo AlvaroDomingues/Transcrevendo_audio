@@ -4,7 +4,12 @@ import { publicConfig } from "../lib/publicConfig";
 
 const accept = ".mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.avi,.mkv,.webm";
 
-const VIDEO_EXTENSIONS = new Set(["mp4", "mov", "avi", "mkv", "webm"]);
+/** Abaixo disso o envio já é rápido: não vale a pena extrair o áudio. */
+const EXTRACT_MIN_BYTES = 15 * 1024 * 1024;
+
+function formatMb(bytes: number): string {
+  return `${(bytes / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
+}
 
 interface Props {
   /** `file` é o que vai para o servidor; `original` é o arquivo escolhido (usado no player). */
@@ -25,10 +30,10 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
   const [dragging, setDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
-  const [extractAudio, setExtractAudio] = useState(false);
   const [extracting, setExtracting] = useState(false);
   const [extractProgress, setExtractProgress] = useState(0);
-  const isVideo = file ? VIDEO_EXTENSIONS.has(file.name.split(".").pop()?.toLowerCase() ?? "") : false;
+  const [saving, setSaving] = useState<{ sent: number; original: number } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const choose = async (selected?: File) => {
     if (!selected) return;
@@ -37,6 +42,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
     setDuration(null);
     setExtracting(false);
     setExtractProgress(0);
+    setSaving(null);
     validateFile(selected);
   };
   const onChange = (event: ChangeEvent<HTMLInputElement>) => choose(event.target.files?.[0]);
@@ -91,19 +97,28 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
     }, 5000);
   }
 
-  async function resolveFileForUpload(selected: File): Promise<File> {
-    if (!extractAudio || !VIDEO_EXTENSIONS.has(selected.name.split(".").pop()?.toLowerCase() ?? "")) {
-      return selected;
-    }
+  /** Vídeos e áudios grandes: tenta mandar só o áudio comprimido; em qualquer falha, manda o original. */
+  async function resolveFileForUpload(selected: File): Promise<File | null> {
+    if (selected.size < EXTRACT_MIN_BYTES) return selected;
+    const controller = new AbortController();
+    abortRef.current = controller;
     setExtracting(true);
     setExtractProgress(0);
     try {
-      const { extractAudioFromVideo } = await import("../lib/ffmpegBrowser");
-      const extracted = await extractAudioFromVideo(selected, (pct) => setExtractProgress(pct));
-      return extracted;
+      const { extractAudio } = await import("../lib/extractAudio");
+      const extracted = await extractAudio(
+        selected,
+        (fraction) => setExtractProgress(Math.round(fraction * 100)),
+        controller.signal,
+      );
+      if (extracted) setSaving({ sent: extracted.size, original: selected.size });
+      return extracted ?? selected;
+    } catch (cause) {
+      if (cause instanceof DOMException && cause.name === "AbortError") return null;
+      return selected;
     } finally {
+      abortRef.current = null;
       setExtracting(false);
-      setExtractProgress(0);
     }
   }
 
@@ -171,7 +186,6 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
             <p className="text-xs text-slate-500">
               {(file.size / 1024 / 1024).toFixed(1)} MB
               {duration != null ? ` · ${Math.floor(duration / 60)}min ${Math.round(duration % 60)}s` : ""}
-              {isVideo && extractAudio ? " · áudio será extraído antes do envio" : ""}
             </p>
           </div>
           <button
@@ -204,16 +218,6 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
             <option value="it">Italiano</option>
           </select>
         </label>
-        <label className="flex items-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
-          <input
-            type="checkbox"
-            checked={extractAudio}
-            onChange={(event) => setExtractAudio(event.target.checked)}
-            disabled={!isVideo || uploading}
-            className="rounded border border-line text-cobalt focus:ring-cobalt"
-          />
-          <span className="text-sm text-slate-600">Extrair áudio do vídeo antes de enviar</span>
-        </label>
         <div className="flex gap-3 text-sm text-slate-600">
           <LockKeyhole className="mt-0.5 shrink-0 text-mint" size={21} aria-hidden="true" />
           <p>
@@ -225,11 +229,21 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
       {extracting ? (
         <div className="mt-5" aria-live="polite">
           <div className="mb-2 flex justify-between text-sm font-semibold">
-            <span>Extraindo áudio…</span>
+            <span>Preparando áudio…</span>
             <span>{extractProgress}%</span>
           </div>
           <div className="h-2 overflow-hidden rounded-full bg-blue-100">
             <div className="h-full bg-cobalt transition-all" style={{ width: `${extractProgress}%` }} />
+          </div>
+          <div className="mt-2 flex items-center justify-between gap-3 text-xs text-slate-500">
+            <span>Separando só o áudio no seu navegador para enviar menos dados.</span>
+            <button
+              type="button"
+              className="font-semibold text-cobalt hover:underline"
+              onClick={() => abortRef.current?.abort()}
+            >
+              Cancelar
+            </button>
           </div>
         </div>
       ) : null}
@@ -239,6 +253,11 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
             <span>Enviando arquivo…</span>
             <span>{uploadProgress}%</span>
           </div>
+          {saving ? (
+            <p className="mb-2 text-xs text-mint">
+              Enviando {formatMb(saving.sent)} em vez de {formatMb(saving.original)}.
+            </p>
+          ) : null}
           <div className="h-2 overflow-hidden rounded-full bg-blue-100">
             <div className="h-full bg-cobalt transition-all" style={{ width: `${uploadProgress}%` }} />
           </div>
@@ -254,7 +273,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
         onClick={async () => {
           if (!file) return;
           const fileToUpload = await resolveFileForUpload(file);
-          await onSubmit(fileToUpload, language, file);
+          if (fileToUpload) await onSubmit(fileToUpload, language, file);
         }}
         disabled={!file || uploading || !!validationError || extracting}
         className="primary-button mt-5 w-full"

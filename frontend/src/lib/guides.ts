@@ -55,7 +55,7 @@ export const guides: Guide[] = [
         heading: "O áudio do vídeo é o que importa",
         paragraphs: [
           "Para criar legendas, o sistema extrai a faixa de áudio do vídeo. Resolução e qualidade visual não melhoram o reconhecimento; clareza das vozes, volume e ruído são os fatores decisivos.",
-          "Vídeos muito grandes podem ser recomprimidos ou ter apenas o áudio exportado antes do envio. Isso economiza banda sem perder informação relevante para a transcrição.",
+          "Em vídeos grandes, o próprio site separa só o áudio no seu navegador antes de enviar, quando o navegador permite (Chrome, Edge e Safari recentes). O envio fica muitas vezes menor e a transcrição não perde nada, porque a imagem não é usada. Se o navegador não conseguir, o vídeo original é enviado normalmente.",
         ],
       },
       {
@@ -177,7 +177,7 @@ export const guides: Guide[] = [
         heading: "Qual formato escolher",
         paragraphs: [
           "Para voz, MP3 ou M4A em qualidade moderada normalmente equilibram tamanho e clareza. WAV preserva áudio sem compressão, mas produz arquivos muito maiores. FLAC comprime sem perda e pode ser útil para arquivo de alta qualidade.",
-          "Ao enviar vídeo, a imagem não participa da transcrição. Se o limite de tamanho for um problema, exporte apenas a faixa de áudio em vez de reduzir a resolução várias vezes.",
+          "Ao enviar vídeo, a imagem não participa da transcrição. Em arquivos grandes, o site extrai só o áudio no seu navegador antes do envio, quando há suporte; nada sai do seu computador nessa etapa. Se o arquivo ainda passar do limite de tamanho, exporte apenas a faixa de áudio em vez de reduzir a resolução.",
         ],
       },
       {

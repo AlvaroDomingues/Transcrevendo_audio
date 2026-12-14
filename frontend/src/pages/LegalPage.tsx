@@ -10,6 +10,10 @@ const pages: Record<string, { title: string; body: React.ReactNode }> = {
           Coletamos apenas o arquivo enviado, metadados técnicos, IP transformado em hash com chave secreta
           para proteção contra abuso e o texto produzido. Não exigimos nome, conta ou cadastro.
         </p>
+        <p>
+          Em arquivos grandes, o áudio pode ser separado do vídeo no seu próprio navegador antes do envio.
+          Essa etapa roda no seu computador e não usa serviços de terceiros; só o áudio resultante é enviado.
+        </p>
         <h2>Retenção e exclusão</h2>
         <p>
           O arquivo bruto é removido depois da transcrição. Texto e metadados expiram em até{" "}
