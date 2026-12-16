@@ -72,8 +72,30 @@ O domínio precisa resolver para a VPS e as duas portas TCP precisam estar acess
 
 ## 3. Publicar
 
+As imagens são geradas pelo GitHub Actions (`.github/workflows/images.yml`) a cada push na `master` e a cada tag `v*`, depois que a CI passa. O servidor só baixa.
+
+Configuração única no GitHub (Settings → Secrets and variables → Actions → **Variables**), com os mesmos valores do `.env.production`, porque eles entram no bundle do frontend:
+
+| Variável | Obrigatória | Padrão |
+| --- | --- | --- |
+| `APP_DOMAIN` | sim | — |
+| `VITE_SUPPORT_EMAIL` | sim | — |
+| `MAX_FILE_SIZE_MB`, `MAX_DURATION_MINUTES`, `TRANSCRIPTION_RETENTION_HOURS` | não | 100, 30, 12 |
+| `TRANSCRIPTION_PROVIDER` | não | `local` |
+| `VITE_ADSENSE_CLIENT`, `VITE_ADSENSE_HOME_SLOT`, `VITE_ADSENSE_FOOTER_SLOT` | não | vazio |
+
+Se mudar algum desses valores, rode o workflow de novo (Actions → Imagens → Run workflow).
+
+Tags publicadas em `ghcr.io/<usuário>/transcreve-backend` e `transcreve-frontend`: `sha-<commit>` sempre, `latest` na `master` e `1.2.3` nas tags `v1.2.3`.
+
+Os pacotes nascem **privados** no ghcr.io. Escolha uma opção:
+- deixar públicos (GitHub → Packages → pacote → Package settings → Change visibility); as imagens não têm segredos; ou
+- no servidor, `docker login ghcr.io` com um token clássico só com `read:packages`.
+
+No servidor, fixe a versão em `.env.production` (`APP_VERSION=sha-1a2b3c4`) e:
+
 ```bash
-docker compose --env-file .env.production -f compose.production.yml build
+docker compose --env-file .env.production -f compose.production.yml pull
 docker compose --env-file .env.production -f compose.production.yml up -d
 docker compose --env-file .env.production -f compose.production.yml ps
 docker compose --env-file .env.production -f compose.production.yml logs --tail=100 backend worker caddy
@@ -172,12 +194,15 @@ Antes de atualizar:
 
 ```bash
 sh scripts/backup-postgres.sh .env.production backups
-git rev-parse HEAD
-docker compose --env-file .env.production -f compose.production.yml build
+git pull   # compose e Caddyfile também mudam
+# edite APP_VERSION em .env.production para a nova versão
+docker compose --env-file .env.production -f compose.production.yml pull
 docker compose --env-file .env.production -f compose.production.yml up -d
 ```
 
-Revise migrations antes do `up`. Rollback de código deve usar uma versão Git conhecida e imagens reconstruídas; rollback de banco depende de migration reversível ou restauração validada. Nunca presuma que trocar apenas o código desfaz uma alteração de schema.
+Rollback de código: volte `APP_VERSION` para a versão anterior e repita `pull` + `up -d`. Sem o GitHub Actions, ainda dá para construir no servidor com `up -d --build` (lento num VPS pequeno).
+
+Revise migrations antes do `up`. O rollback de banco depende de migration reversível ou restauração validada. Nunca presuma que trocar apenas o código desfaz uma alteração de schema.
 
 ## 7. Operação mínima
 

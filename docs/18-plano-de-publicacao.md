@@ -67,7 +67,7 @@ Domínio `.com.br`: Registro.br, ~R$ 40/ano.
 3. **AdSense:** a CSP do `nginx.production.conf` bloqueia os scripts do Google. Se for ativar anúncios: liberar os domínios do AdSense na CSP e adicionar um banner de consentimento de cookies. Sem `VITE_ADSENSE_CLIENT`, nada muda.
 
 ### Recomendado
-4. **Construir as imagens no GitHub Actions e publicar no GHCR**, com o servidor só baixando (`APP_VERSION`). Construir num VPS de 2–4 vCPU leva vários minutos e ocupa disco; também facilita o rollback.
+4. **[Feito]** **Construir as imagens no GitHub Actions e publicar no GHCR**, com o servidor só baixando (`APP_VERSION`). Construir num VPS de 2–4 vCPU leva vários minutos e ocupa disco; também facilita o rollback.
 5. **Monitoramento externo:** checagem de `https://<domínio>/api/v1/ready` (UptimeRobot ou Healthchecks.io, planos grátis) e alerta por e-mail.
 6. **Backup externo agendado:** `scripts/backup-postgres.sh` no cron diário, com `BACKUP_RCLONE_REMOTE` (Backblaze B2 ou Hetzner Storage Box). O banco é pequeno; uploads não precisam de backup (são temporários).
 7. **Swap de 2–4 GB** no servidor, como reserva para picos.
@@ -84,7 +84,7 @@ Domínio `.com.br`: Registro.br, ~R$ 40/ano.
 2. No servidor: criar usuário sem root com chave SSH, desativar login por senha, `ufw allow 22,80,443`, instalar Docker, criar swap.
 3. Apontar o DNS (registro A, e AAAA se houver IPv6) para o IP do servidor.
 4. `git clone`, copiar `.env.production.example` para `.env.production` e preencher (senhas geradas, `APP_DOMAIN`, `ACME_EMAIL`, `VITE_SUPPORT_EMAIL`, `GEMINI_API_KEY`).
-5. `docker compose --env-file .env.production -f compose.production.yml up -d --build`.
+5. No GitHub, definir as variáveis `APP_DOMAIN` e `VITE_SUPPORT_EMAIL` e esperar o workflow "Imagens" publicar; deixar os pacotes públicos ou fazer `docker login ghcr.io` no servidor. Depois: `docker compose --env-file .env.production -f compose.production.yml pull` e `up -d`.
 6. Conferir: `https://<domínio>` com certificado válido; `python3 scripts/smoke_test.py https://<domínio> samples/curto.mp3`.
 7. Agendar backup e monitoramento.
 8. Google Search Console: verificar o domínio e enviar `/sitemap.xml`.
