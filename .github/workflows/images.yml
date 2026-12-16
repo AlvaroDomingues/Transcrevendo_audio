@@ -21,6 +21,7 @@ jobs:
 
   backend:
     needs: ci
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -55,6 +56,7 @@ jobs:
 
   frontend:
     needs: ci
+    timeout-minutes: 45
     runs-on: ubuntu-latest
     permissions:
       contents: read
