@@ -1,4 +1,6 @@
 import type { JobStatus } from "../lib/types";
+import { resample } from "../lib/waveform";
+import { Waveform } from "./Waveform";
 
 const messages: Record<JobStatus, string> = {
   pending: "Na fila para processamento",
@@ -24,20 +26,32 @@ export function StatusProgress({
   progress,
   processedSeconds,
   duration,
+  waveform,
 }: {
   status: JobStatus;
   progress: number;
   processedSeconds?: number | null;
   duration?: number | null;
+  /** Volume real do arquivo: quando existe, a onda se preenche no lugar da barra. */
+  waveform?: number[] | null;
 }) {
   const active = !["completed", "failed", "expired"].includes(status);
   const showingTime =
     status === "transcribing" && processedSeconds != null && duration != null && duration > 0;
+  // A onda anda no tempo do áudio: só se preenche quando a fala começa a virar texto.
+  const heard =
+    status === "transcribing"
+      ? showingTime
+        ? processedSeconds / duration
+        : progress / 100
+      : status === "post_processing" || status === "completed"
+        ? 1
+        : 0;
   return (
     <div aria-live="polite" aria-atomic="true">
       <div className="mb-3 flex items-center justify-between gap-4">
         <p className="font-bold">{messages[status]}</p>
-        <span className="text-sm font-semibold text-cobalt">{progress}%</span>
+        {waveform ? null : <span className="text-sm font-semibold text-cobalt">{progress}%</span>}
       </div>
       {showingTime && (
         <p className="mb-2 text-sm text-slate-500">
@@ -45,17 +59,21 @@ export function StatusProgress({
         </p>
       )}
       <div
-        className="h-3 overflow-hidden rounded-full bg-blue-100"
+        className={waveform ? "h-28" : "h-3 overflow-hidden rounded-full bg-blue-100"}
         role="progressbar"
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={progress}
         aria-label={messages[status]}
       >
-        <div
-          className={`h-full rounded-full bg-cobalt transition-all duration-500 ${active ? "animate-pulse" : ""}`}
-          style={{ width: `${progress}%` }}
-        />
+        {waveform ? (
+          <Waveform levels={resample(waveform, 96)} progress={heard} className="h-full" />
+        ) : (
+          <div
+            className={`h-full rounded-full bg-cobalt transition-all duration-500 ${active ? "animate-pulse" : ""}`}
+            style={{ width: `${progress}%` }}
+          />
+        )}
       </div>
     </div>
   );

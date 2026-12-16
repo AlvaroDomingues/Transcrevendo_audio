@@ -1,15 +1,16 @@
-import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
-import { FileAudio2, LockKeyhole, UploadCloud, X } from "lucide-react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
+import { FileAudio2, X } from "lucide-react";
+import { durationLabel, formatMb } from "../lib/format";
 import { publicConfig } from "../lib/publicConfig";
+import { discardWaveform, resample, useWaveform } from "../lib/waveform";
+import { Waveform } from "./Waveform";
+
+const EMPTY_WAVE = new Array<number>(96).fill(0);
 
 const accept = ".mp3,.wav,.m4a,.aac,.ogg,.flac,.mp4,.mov,.avi,.mkv,.webm";
 
 /** Abaixo disso o envio já é rápido: não vale a pena extrair o áudio. */
 const EXTRACT_MIN_BYTES = 15 * 1024 * 1024;
-
-function formatMb(bytes: number): string {
-  return `${(bytes / 1024 / 1024).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB`;
-}
 
 interface Props {
   /** `file` é o que vai para o servidor; `original` é o arquivo escolhido (usado no player). */
@@ -17,7 +18,7 @@ interface Props {
   uploading: boolean;
   uploadProgress: number;
   error: string | null;
-  /** Arquivo solto fora do card (em qualquer lugar da página). */
+  /** Arquivo solto em qualquer lugar da página. */
   droppedFile?: File | null;
   /** Arquivo trocado ou removido: o erro do envio anterior não vale mais. */
   onFileChange?: () => void;
@@ -29,7 +30,6 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("pt");
-  const [dragging, setDragging] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
   const [duration, setDuration] = useState<number | null>(null);
   const [extracting, setExtracting] = useState(false);
@@ -39,7 +39,21 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
 
   const selectedRef = useRef<File | null>(null);
 
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const pickRef = useRef<HTMLButtonElement>(null);
+  const shownFile = useRef<File | null>(null);
+  const waveform = useWaveform(validationError ? null : file);
+  const busy = uploading || extracting;
+
+  // O botão usado some ao trocar de estado: sem isto, quem navega pelo teclado volta ao topo da página.
+  useEffect(() => {
+    if (shownFile.current === file) return;
+    shownFile.current = file;
+    (file ? headingRef : pickRef).current?.focus({ preventScroll: true });
+  }, [file]);
+
   const select = (selected: File | null) => {
+    if (selectedRef.current && selectedRef.current !== selected) discardWaveform(selectedRef.current);
     selectedRef.current = selected;
     setFile(selected);
     setValidationError(null);
@@ -60,14 +74,8 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
     event.target.value = "";
     choose(selected);
   };
-  const onDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setDragging(false);
-    choose(event.dataTransfer.files[0]);
-  };
-
   useEffect(() => {
-    if (droppedFile) choose(droppedFile);
+    if (droppedFile && !busy) choose(droppedFile);
   }, [droppedFile]);
 
   function validateFile(selected: File) {
@@ -139,95 +147,91 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
   }
 
   return (
-    <section
-      className="relative z-10 mx-auto mt-9 max-w-4xl rounded-2xl border border-line bg-white p-4 text-left shadow-lift sm:p-7"
-      aria-labelledby="upload-title"
-    >
-      <div
-        className={`relative flex min-h-60 flex-col items-center justify-center overflow-hidden rounded-xl border-2 border-dashed px-5 py-9 text-center transition ${dragging ? "border-cobalt bg-blue-50" : "border-blue-200 bg-white"}`}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false);
-        }}
-        onDrop={onDrop}
-      >
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-1/2 hidden -translate-y-1/2 justify-between px-9 opacity-25 md:flex"
-        >
-          {[
-            [18, 34, 52, 28, 66, 40, 22],
-            [22, 48, 70, 34, 56, 38, 18],
-          ].map((heights, side) => (
-            <div key={side} className="flex items-center gap-4">
-              {heights.map((height, index) => (
-                <span key={index} className="w-1 rounded bg-cobalt" style={{ height }} />
-              ))}
+    <section className="min-w-0 rounded-2xl bg-mist p-5 sm:p-7" aria-labelledby="upload-title">
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        onChange={onChange}
+        disabled={busy}
+        tabIndex={-1}
+        className="sr-only"
+        aria-label="Selecionar arquivo de áudio ou vídeo"
+      />
+      {file ? (
+        <>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h2
+                ref={headingRef}
+                id="upload-title"
+                tabIndex={-1}
+                className="truncate text-lg font-bold outline-none"
+              >
+                {file.name}
+              </h2>
+              <p className="text-sm text-slate-600">
+                {[durationLabel(duration), formatMb(file.size)].filter(Boolean).join(", ")}
+              </p>
             </div>
-          ))}
-        </div>
-        <div className="relative flex flex-col items-center">
-          <UploadCloud className="mb-3 text-cobalt" size={42} strokeWidth={1.8} aria-hidden="true" />
-          <h2 id="upload-title" className="text-xl font-extrabold">
+            <div className="flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={() => inputRef.current?.click()}
+                disabled={busy}
+                className="min-h-11 rounded-lg px-3 text-sm font-semibold text-slate-700 transition hover:bg-white disabled:opacity-50"
+              >
+                Trocar
+                <span className="sr-only"> arquivo</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => select(null)}
+                disabled={busy}
+                className="inline-flex h-11 w-11 items-center justify-center rounded-lg text-slate-700 transition hover:bg-white disabled:opacity-50"
+                aria-label="Remover arquivo selecionado"
+              >
+                <X size={18} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+          {waveform !== null ? (
+            <Waveform
+              levels={waveform ? resample(waveform, 96) : EMPTY_WAVE}
+              progress={waveform ? 1 : 0}
+              className={`mt-5 h-28 ${waveform ? "" : "animate-pulse"}`}
+            />
+          ) : null}
+        </>
+      ) : (
+        <div className="flex min-h-56 flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-400 bg-white px-5 py-8 text-center">
+          <h2 id="upload-title" className="text-xl font-bold">
             Arraste seu arquivo aqui
           </h2>
-          <p className="my-2 text-sm text-slate-500">ou</p>
-          <input
-            ref={inputRef}
-            type="file"
-            accept={accept}
-            onChange={onChange}
-            className="sr-only"
-            aria-label="Selecionar arquivo de áudio ou vídeo"
-          />
+          <p className="my-2 text-sm text-slate-600">ou</p>
           <button
+            ref={pickRef}
             type="button"
             className="primary-button"
             onClick={() => inputRef.current?.click()}
-            disabled={uploading}
           >
             <FileAudio2 size={18} aria-hidden="true" /> Selecionar arquivo
           </button>
-          <p className="mt-4 max-w-md text-xs leading-5 text-slate-500">
-            MP3, WAV, M4A, AAC, OGG, FLAC, MP4, MOV, AVI, MKV ou WEBM · Até {publicConfig.maxFileSizeMb} MB e{" "}
-            {publicConfig.maxDurationMinutes} minutos
+          <p className="mt-5 max-w-md text-sm leading-6 text-slate-600">
+            Áudio ou vídeo de até {publicConfig.maxFileSizeMb} MB e {publicConfig.maxDurationMinutes} minutos.
+            MP3, WAV, M4A, MP4, MOV e outros formatos comuns.
           </p>
         </div>
-      </div>
+      )}
 
-      {file ? (
-        <div className="mt-4 flex items-center justify-between rounded-lg bg-mist p-3 text-sm">
-          <div className="min-w-0">
-            <p className="truncate font-semibold">{file.name}</p>
-            <p className="text-xs text-slate-500">
-              {(file.size / 1024 / 1024).toFixed(1)} MB
-              {duration != null ? ` · ${Math.floor(duration / 60)}min ${Math.round(duration % 60)}s` : ""}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => select(null)}
-            disabled={uploading || extracting}
-            className="rounded p-2 text-slate-500 hover:bg-white"
-            aria-label="Remover arquivo selecionado"
-          >
-            <X size={18} />
-          </button>
-        </div>
-      ) : null}
-
-      <div className="mt-5 grid gap-5 sm:grid-cols-2 sm:items-end">
+      <div className="mt-5 grid gap-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
         <label className="block text-sm font-semibold text-slate-700">
           Idioma da transcrição
           <select
             value={language}
             onChange={(event) => setLanguage(event.target.value)}
-            disabled={uploading}
-            className="mt-2 min-h-11 w-full rounded-lg border border-line bg-white px-3 text-sm"
+            disabled={busy}
+            className="mt-2 min-h-11 w-full rounded-lg border border-slate-400 bg-white px-3 text-base"
           >
             <option value="auto">Detectar automaticamente</option>
             <option value="pt">Português (Brasil)</option>
@@ -238,13 +242,18 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
             <option value="it">Italiano</option>
           </select>
         </label>
-        <div className="flex gap-3 text-sm text-slate-600">
-          <LockKeyhole className="mt-0.5 shrink-0 text-mint" size={21} aria-hidden="true" />
-          <p>
-            <strong className="block text-mint">Privacidade primeiro</strong>Áudio apagado após processamento.
-            Texto expira em {publicConfig.retentionHours} horas.
-          </p>
-        </div>
+        <button
+          type="button"
+          onClick={async () => {
+            if (!file) return;
+            const fileToUpload = await resolveFileForUpload(file);
+            if (fileToUpload) await onSubmit(fileToUpload, language, file);
+          }}
+          disabled={!file || busy || !!validationError}
+          className="primary-button"
+        >
+          Iniciar transcrição
+        </button>
       </div>
       {extracting ? (
         <div className="mt-5" aria-live="polite">
@@ -255,7 +264,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
           <div className="h-2 overflow-hidden rounded-full bg-blue-100">
             <div className="h-full bg-cobalt transition-all" style={{ width: `${extractProgress}%` }} />
           </div>
-          <div className="mt-2 flex items-center justify-between gap-3 text-xs text-slate-500">
+          <div className="mt-2 flex items-center justify-between gap-3 text-sm text-slate-600">
             <span>Separando só o áudio no seu navegador para enviar menos dados.</span>
             <button
               type="button"
@@ -288,20 +297,9 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
           {validationError || error}
         </p>
       ) : null}
-      <button
-        type="button"
-        onClick={async () => {
-          if (!file) return;
-          const fileToUpload = await resolveFileForUpload(file);
-          if (fileToUpload) await onSubmit(fileToUpload, language, file);
-        }}
-        disabled={!file || uploading || !!validationError || extracting}
-        className="primary-button mt-5 w-full"
-      >
-        Iniciar transcrição
-      </button>
-      <p className="mt-3 text-center text-xs text-slate-500">
-        Sem cadastro. Sem cartão. Seus arquivos não são usados para treinar modelos.
+      <p className="mt-4 text-sm leading-6 text-slate-600">
+        O áudio é apagado depois do processamento e o texto expira em {publicConfig.retentionHours} horas. Não
+        usamos seus arquivos para treinar modelos.
       </p>
     </section>
   );

@@ -137,7 +137,7 @@ Se o usuário perde o token, `authorized` falha antes da rede. Não há recupera
 
 `ProcessingPage` consulta imediatamente e agenda a próxima execução dois segundos após a anterior. `completed` redireciona; `failed`, `expired` e erros definitivos (como 404) encerram o polling; falhas transitórias só aumentam o intervalo. O timer é cancelado no unmount.
 
-`ResultPage` carrega uma vez. Se `result.ai_status === "processing"`, agenda novo `load` em dois segundos. Aberta antes da conclusão, redireciona para `/processando/:id`. O player (`PlayerBar`) e as ações (`ResultActions`) ficam fixos durante a rolagem: no topo em telas largas (o player) e no rodapé em telas estreitas (ambos). As barras do player representam a densidade de fala calculada dos segmentos, não a onda do áudio. `AiPanel` mostra resumo, decisões, tarefas e tópicos ao lado do texto. A aba inicial usa segmentos com timestamps; a revisada usa texto corrido. Cópia usa o texto da aba ativa. Original oferece TXT/SRT/VTT/JSON; revisão oferece TXT/JSON e acrescenta `-revisada` ao nome.
+`ResultPage` carrega uma vez. Se `result.ai_status === "processing"`, agenda novo `load` em dois segundos. Aberta antes da conclusão, redireciona para `/processando/:id`. O player (`PlayerBar`) e as ações (`ResultActions`) ficam fixos durante a rolagem: no topo em telas largas (o player) e no rodapé em telas estreitas (ambos). A onda do player é a do arquivo local (ver "Onda do áudio"); sem ela, as barras mostram a densidade de fala calculada dos segmentos. `AiPanel` mostra resumo, decisões, tarefas e tópicos ao lado do texto. A aba inicial usa segmentos com timestamps; a revisada usa texto corrido. Cópia usa o texto da aba ativa. Original oferece TXT/SRT/VTT/JSON; revisão oferece TXT/JSON e acrescenta `-revisada` ao nome.
 
 O botão de IA solicita sempre `review`, `summary`, `topics`, `tasks`, `decisions` e `title`. O resumo e as três listas aparecem quando há resumo ou alguma lista; título revisado substitui visualmente o filename no cabeçalho, mas o original continua persistido.
 
@@ -151,6 +151,12 @@ O botão de IA solicita sempre `review`, `summary`, `topics`, `tasks`, `decision
 | `ResultPage` | `job`, `error`, `timestamps`, `tab`, `copied`, `enhancing` | carga e enhancement |
 
 Erros de cópia, download e exclusão aparecem na tela de resultado, e falhas transitórias (rede, 5xx, 429) mantêm o polling de processamento com espera crescente de até 15 segundos. Lacuna observada: há uma corrida após `enhanceJob`: o primeiro `load` pode ocorrer antes de o worker persistir `ai_status="processing"`, impedindo novos polls automáticos. Esse ponto é um risco, não um comportamento desejado.
+
+## Onda do áudio
+
+`lib/readWaveform` (carregado sob demanda) lê o volume do arquivo no próprio navegador com `mediabunny`, sem enviar nada. Ele decodifica 960 trechos curtos espalhados pelo arquivo, e não o áudio inteiro; por isso a onda é uma amostragem, e o uso de memória não cresce com a duração. `lib/waveform` guarda o resultado por `File`, para a mesma onda aparecer no envio, no processamento e no player.
+
+A onda é um extra: se o navegador não lê o formato, o áudio é só silêncio ou a leitura passa de 20 segundos, o envio segue sem ela, o processamento usa a barra comum e o player usa os segmentos.
 
 ## Acessibilidade e responsividade
 

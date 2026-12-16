@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import type { Segment } from "../lib/types";
+import { resample } from "../lib/waveform";
 import { formatTime } from "./TranscriptView";
+import { Waveform } from "./Waveform";
 
 const SPEEDS = [1, 1.25, 1.5, 2];
 const MEDIA_EVENTS = [
@@ -36,14 +38,16 @@ function speechProfile(segments: Segment[], duration: number, bars: number): num
 
 interface Props {
   media: HTMLMediaElement;
+  /** Volume real do arquivo; sem ele, as barras mostram falas e pausas da transcrição. */
+  waveform: number[] | null | undefined;
   segments: Segment[];
   /** Duração informada pelo servidor: usada quando o navegador não sabe a do arquivo. */
   fallbackDuration: number | null;
   bars: number;
 }
 
-/** Controles do áudio/vídeo local sobre um mapa de falas e pausas da transcrição. */
-export function PlayerBar({ media, segments, fallbackDuration, bars }: Props) {
+/** Controles do áudio/vídeo local sobre a onda do arquivo. */
+export function PlayerBar({ media, waveform, segments, fallbackDuration, bars }: Props) {
   const [time, setTime] = useState(media.currentTime);
   const [playing, setPlaying] = useState(!media.paused);
   const [speed, setSpeed] = useState(media.playbackRate);
@@ -65,7 +69,10 @@ export function PlayerBar({ media, segments, fallbackDuration, bars }: Props) {
 
   const duration =
     Number.isFinite(mediaDuration) && mediaDuration > 0 ? mediaDuration : (fallbackDuration ?? 0);
-  const profile = useMemo(() => speechProfile(segments, duration, bars), [segments, duration, bars]);
+  const levels = useMemo(
+    () => (waveform ? resample(waveform, bars) : speechProfile(segments, duration, bars)),
+    [waveform, segments, duration, bars],
+  );
 
   if (failed) {
     return (
@@ -112,26 +119,11 @@ export function PlayerBar({ media, segments, fallbackDuration, bars }: Props) {
           aria-valuetext={`${formatTime(time)} de ${formatTime(duration)}`}
           className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer opacity-0"
         />
-        <svg
-          viewBox={`0 0 ${bars} 1`}
-          preserveAspectRatio="none"
-          aria-hidden="true"
-          className="h-full w-full rounded outline-offset-2 outline-cobalt peer-focus-visible:outline"
-        >
-          {profile.map((level, index) => {
-            const height = Math.max(level * 0.86, 0.05);
-            return (
-              <rect
-                key={index}
-                x={index + 0.2}
-                y={(1 - height) / 2}
-                width={0.6}
-                height={height}
-                className={(index + 0.5) / bars <= played ? "fill-cobalt" : "fill-slate-400"}
-              />
-            );
-          })}
-        </svg>
+        <Waveform
+          levels={levels}
+          progress={played}
+          className="h-full rounded outline-offset-2 outline-cobalt peer-focus-visible:outline"
+        />
       </div>
       <span className="hidden shrink-0 text-sm tabular-nums text-slate-600 sm:inline">
         {formatTime(duration)}

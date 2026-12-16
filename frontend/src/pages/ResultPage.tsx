@@ -14,21 +14,12 @@ import {
   removeJob,
 } from "../lib/api";
 import { forgetLocalMedia, localMediaFor } from "../lib/localMedia";
+import { durationLabel } from "../lib/format";
+import { useWaveform } from "../lib/waveform";
 import type { Job } from "../lib/types";
 
 const ORIGINAL_FORMATS: Format[] = ["txt", "srt", "vtt", "json"];
 const REVIEWED_FORMATS: Format[] = ["txt", "json"];
-
-function durationLabel(value: number | null): string | null {
-  if (!value) return null;
-  const total = Math.round(value);
-  const hours = Math.floor(total / 3600);
-  const minutes = Math.floor((total % 3600) / 60);
-  const seconds = total % 60;
-  if (hours) return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
-  if (!minutes) return `${seconds} s`;
-  return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`;
-}
 
 function languageLabel(code: string | null): string | null {
   if (!code) return null;
@@ -66,6 +57,7 @@ export function ResultPage() {
   const mediaUrl = useMemo(() => (localFile ? URL.createObjectURL(localFile) : null), [localFile]);
   useEffect(() => () => void (mediaUrl && URL.revokeObjectURL(mediaUrl)), [mediaUrl]);
   const loadedRef = useRef(false);
+  const waveform = useWaveform(localFile);
   const load = useCallback(async () => {
     consumeTokenFromHash(id);
     try {
@@ -223,7 +215,13 @@ export function ResultPage() {
   );
   const player = (bars: number) =>
     media ? (
-      <PlayerBar media={media} segments={segments} fallbackDuration={job.duration} bars={bars} />
+      <PlayerBar
+        media={media}
+        waveform={waveform}
+        segments={segments}
+        fallbackDuration={job.duration}
+        bars={bars}
+      />
     ) : null;
   return (
     <div>

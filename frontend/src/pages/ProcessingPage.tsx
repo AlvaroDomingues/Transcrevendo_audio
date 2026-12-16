@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FileAudio2, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { StatusProgress } from "../components/StatusProgress";
 import { getJob, isRetryable, removeJob } from "../lib/api";
+import { localMediaFor } from "../lib/localMedia";
+import { useWaveform } from "../lib/waveform";
 import type { Job } from "../lib/types";
 
 const POLL_MS = 2000;
@@ -15,6 +17,8 @@ export function ProcessingPage() {
   const navigate = useNavigate();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const localFile = useMemo(() => localMediaFor(id), [id]);
+  const waveform = useWaveform(localFile);
   const [reconnecting, setReconnecting] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [timeLeft, setTimeLeft] = useState<string | null>(null);
@@ -93,17 +97,12 @@ export function ProcessingPage() {
   };
   return (
     <div className="shell py-16">
-      <div className="mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 shadow-lift sm:p-10">
-        <div className="mb-9 flex items-start gap-4">
-          <div className="rounded-xl bg-blue-50 p-3 text-cobalt">
-            <FileAudio2 aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-extrabold">{title}</h1>
-            <p className="mt-1 truncate text-sm text-slate-500">
-              {job?.original_filename ?? (error ? "" : "Carregando…")}
-            </p>
-          </div>
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-8">
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h1>
+          <p className="mt-2 truncate text-slate-600">
+            {job?.original_filename ?? (error ? "" : "Carregando…")}
+          </p>
         </div>
         {job && ended ? (
           <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
@@ -120,13 +119,13 @@ export function ProcessingPage() {
               progress={job.progress}
               processedSeconds={job.processed_seconds ?? null}
               duration={job.duration ?? null}
+              waveform={waveform}
             />
             {timeLeft && !reconnecting ? (
               <p className="mt-2 text-sm text-slate-500">Estimado: {timeLeft}</p>
             ) : null}
-            <p className="mt-6 text-sm leading-6 text-slate-500">
-              Você pode manter esta página aberta. O status atualiza automaticamente. Arquivos longos exigem
-              mais tempo em CPU.
+            <p className="mt-6 text-sm leading-6 text-slate-600">
+              Deixe esta aba aberta: o texto aparece aqui quando ficar pronto. Arquivos longos demoram mais.
             </p>
           </>
         ) : null}

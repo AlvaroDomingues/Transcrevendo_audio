@@ -8,7 +8,7 @@ export function GuidesIndexPage() {
   return (
     <section className="shell py-14">
       <div className="max-w-3xl">
-        <h1 className="text-4xl font-black tracking-tight">Guias de transcrição e legendas</h1>
+        <h1 className="text-4xl font-extrabold tracking-tight">Guias de transcrição e legendas</h1>
         <p className="mt-4 text-lg leading-8 text-slate-600">
           Conteúdo prático para preparar arquivos, melhorar o reconhecimento e escolher o formato de
           exportação.
