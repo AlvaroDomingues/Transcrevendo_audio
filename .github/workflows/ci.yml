@@ -10,6 +10,7 @@ on:
 
 jobs:
   backend:
+    timeout-minutes: 20
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -56,6 +57,7 @@ jobs:
         run: python -m pytest -q -p no:cacheprovider
 
   frontend:
+    timeout-minutes: 25
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +89,7 @@ jobs:
           PLAYWRIGHT_BROWSERS_PATH: 0
 
   docker:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
