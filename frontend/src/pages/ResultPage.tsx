@@ -236,7 +236,7 @@ export function ResultPage() {
       </div>
       {mediaUrl && !isVideo ? <audio ref={setMedia} src={mediaUrl} className="hidden" /> : null}
       {mediaUrl ? (
-        <div className="sticky top-0 z-30 hidden border-y border-line bg-mist py-3 lg:block">
+        <div className="sticky top-0 z-30 hidden min-h-[70px] border-y border-line bg-mist py-3 lg:block">
           <div className="shell">{player(160)}</div>
         </div>
       ) : null}
@@ -300,6 +300,7 @@ export function ResultPage() {
             segments={!isReviewed && timestamps ? segments : null}
             text={shownText}
             media={isReviewed ? null : media}
+            belowPlayer={Boolean(mediaUrl)}
             controls={
               isReviewed ? null : (
                 <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">

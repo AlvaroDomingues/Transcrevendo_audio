@@ -129,6 +129,37 @@ test("formato que o navegador não toca mostra aviso no lugar do player", async 
   await expect(page.getByText("Trecho número 1 da reunião")).toBeVisible();
 });
 
+for (const withPlayer of [true, false]) {
+  test(`busca continua à mão ao pular entre ocorrências, ${withPlayer ? "com" : "sem"} player`, async ({
+    page,
+  }) => {
+    if (withPlayer) await openWithPlayer(page);
+    else {
+      await serve(page);
+      await page.goto(`/resultado/${jobId}`);
+    }
+    const search = page.getByPlaceholder("Buscar na transcrição");
+    // pressSequentially e click reais: falham se o campo ou as setas estiverem cobertos ou fora da tela.
+    await search.pressSequentially("número 4");
+    await expect(page.getByText("1 de 11")).toBeInViewport({ ratio: 1 });
+    await page.getByRole("button", { name: "Ocorrência anterior" }).click();
+    const last = page.locator('mark[data-match="10"]');
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText("11 de 11")).toBeInViewport({ ratio: 1 });
+    await expect(search).toBeInViewport({ ratio: 1 });
+
+    // Nada por cima do campo nem da ocorrência.
+    for (const target of [search, last]) {
+      const uncovered = await target.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+        return top !== null && (element.contains(top) || top.contains(element));
+      });
+      expect(uncovered).toBe(true);
+    }
+  });
+}
+
 test("resumo por IA aparece sem rolar a transcrição", async ({ page }, info) => {
   await serve(
     page,

@@ -84,10 +84,12 @@ interface Props {
   media: HTMLMediaElement | null;
   /** Controles extras na linha da busca. */
   controls?: ReactNode;
+  /** Há um player fixo no topo (telas largas): a busca fixa fica logo abaixo dele. */
+  belowPlayer?: boolean;
 }
 
 /** Texto da transcrição com busca; com segmentos, mostra timestamps, cópia por trecho e sincroniza com o player. */
-export function TranscriptView({ segments, text, media, controls }: Props) {
+export function TranscriptView({ segments, text, media, controls, belowPlayer }: Props) {
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const [active, setActive] = useState(-1);
@@ -159,53 +161,59 @@ export function TranscriptView({ segments, text, media, controls }: Props) {
 
   return (
     <div>
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <label className="relative min-w-52 flex-1">
-          <span className="sr-only">Buscar na transcrição</span>
-          <Search
-            className="pointer-events-none absolute left-3 top-3 text-slate-400"
-            size={17}
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                step(event.shiftKey ? -1 : 1);
-              }
-            }}
-            placeholder="Buscar na transcrição"
-            className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-sm"
-          />
-        </label>
-        {trimmed ? (
-          <div className="flex items-center gap-1 text-sm text-slate-600">
-            <span aria-live="polite" className="min-w-16 text-center">
-              {total ? `${current + 1} de ${total}` : "Nenhum resultado"}
-            </span>
-            <button
-              type="button"
-              className="secondary-button min-h-9 px-2"
-              onClick={() => step(-1)}
-              disabled={!total}
-              aria-label="Ocorrência anterior"
-            >
-              <ChevronUp size={16} aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              className="secondary-button min-h-9 px-2"
-              onClick={() => step(1)}
-              disabled={!total}
-              aria-label="Próxima ocorrência"
-            >
-              <ChevronDown size={16} aria-hidden="true" />
-            </button>
-          </div>
-        ) : null}
+      {/* Buscar rola a página até a ocorrência: campo e setas precisam continuar à mão. Em telas estreitas
+          só eles ficam fixos ("contents" tira o contêiner do caminho); nas largas, a linha inteira. */}
+      <div
+        className={`contents bg-white sm:sticky sm:top-0 sm:z-20 sm:mb-2 sm:flex sm:items-center sm:gap-3 sm:py-2 ${belowPlayer ? "lg:top-[70px]" : ""}`}
+      >
+        <div className="sticky top-0 z-20 flex min-w-0 items-center gap-2 bg-white py-2 sm:static sm:flex-1 sm:py-0">
+          <label className="relative min-w-0 flex-1">
+            <span className="sr-only">Buscar na transcrição</span>
+            <Search
+              className="pointer-events-none absolute left-3 top-3 text-slate-400"
+              size={17}
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  step(event.shiftKey ? -1 : 1);
+                }
+              }}
+              placeholder="Buscar na transcrição"
+              className="min-h-11 w-full rounded-lg border border-line bg-white pl-9 pr-3 text-sm"
+            />
+          </label>
+          {trimmed ? (
+            <div className="flex shrink-0 items-center gap-1 text-sm text-slate-600">
+              <span aria-live="polite" className="min-w-14 text-center">
+                {total ? `${current + 1} de ${total}` : "Nenhum resultado"}
+              </span>
+              <button
+                type="button"
+                className="secondary-button min-h-9 px-2"
+                onClick={() => step(-1)}
+                disabled={!total}
+                aria-label="Ocorrência anterior"
+              >
+                <ChevronUp size={16} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="secondary-button min-h-9 px-2"
+                onClick={() => step(1)}
+                disabled={!total}
+                aria-label="Próxima ocorrência"
+              >
+                <ChevronDown size={16} aria-hidden="true" />
+              </button>
+            </div>
+          ) : null}
+        </div>
         {controls}
       </div>
       <div ref={containerRef} className="min-h-96 max-w-[72ch]">
@@ -218,7 +226,7 @@ export function TranscriptView({ segments, text, media, controls }: Props) {
                 <div
                   key={`${segment.start}-${index}`}
                   data-segment={index}
-                  className="group relative flex scroll-mb-44 scroll-mt-28 flex-col items-start py-1.5 pr-11 leading-7 sm:flex-row sm:gap-4"
+                  className="group relative flex scroll-mb-44 scroll-mt-40 flex-col items-start py-1.5 pr-11 leading-7 sm:flex-row sm:gap-4"
                 >
                   {media ? (
                     <button
