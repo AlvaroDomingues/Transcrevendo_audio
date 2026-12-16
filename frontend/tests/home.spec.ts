@@ -84,6 +84,7 @@ test("mocked upload reaches completed result", async ({ page }, testInfo) => {
   await expect(page.getByText("Olá, este é um teste.")).toBeVisible();
   await page.getByRole("tab", { name: "Revisada por IA" }).click();
   await expect(page.getByText("Olá, este é um teste revisado.")).toBeVisible();
+  await page.getByRole("button", { name: "Baixar", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Baixar versão revisada" })).toBeVisible();
   await expect(page.getByRole("button", { name: "SRT" })).toHaveCount(0);
   const downloadPromise = page.waitForEvent("download");

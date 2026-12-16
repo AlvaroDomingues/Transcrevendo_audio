@@ -1,24 +1,36 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { FileAudio2, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Trash2 } from "lucide-react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { StatusProgress } from "../components/StatusProgress";
-import { getJob, removeJob } from "../lib/api";
+import { getJob, isRetryable, removeJob } from "../lib/api";
+import { localMediaFor } from "../lib/localMedia";
+import { useWaveform } from "../lib/waveform";
 import type { Job } from "../lib/types";
+
+const POLL_MS = 2000;
+const MAX_RETRY_MS = 15000;
+
+type PollOutcome = "continue" | "stop" | "retry";
 
 export function ProcessingPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
   const [job, setJob] = useState<Job | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const localFile = useMemo(() => localMediaFor(id), [id]);
+  const waveform = useWaveform(localFile);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const [timeLeft, setTimeLeft] = useState<string | null>(null);
   const previous = useRef<{ processedSeconds: number; timestamp: number } | null>(null);
-  const poll = useCallback(async () => {
+  const poll = useCallback(async (): Promise<PollOutcome> => {
     try {
       const next = await getJob(id);
       setJob(next);
+      setReconnecting(false);
       if (next.status === "completed") {
         navigate(`/resultado/${id}`, { replace: true });
-        return false;
+        return "stop";
       }
       if (next.status === "transcribing" && next.processed_seconds != null && next.duration) {
         const now = Date.now();
@@ -37,26 +49,45 @@ export function ProcessingPage() {
         }
         previous.current = { processedSeconds: next.processed_seconds, timestamp: now };
       }
-      return !["failed", "expired"].includes(next.status);
+      return ["failed", "expired"].includes(next.status) ? "stop" : "continue";
     } catch (cause) {
+      // Queda passageira não encerra o acompanhamento: o servidor continua transcrevendo.
+      if (isRetryable(cause)) {
+        setReconnecting(true);
+        return "retry";
+      }
+      setReconnecting(false);
       setError(cause instanceof Error ? cause.message : "Não foi possível consultar o trabalho.");
-      return false;
+      return "stop";
     }
   }, [id, navigate]);
   useEffect(() => {
     let timer: number;
     let alive = true;
+    let failures = 0;
     const run = async () => {
-      if ((await poll()) && alive) timer = window.setTimeout(run, 2000);
+      const outcome = await poll();
+      if (!alive || outcome === "stop") return;
+      failures = outcome === "retry" ? failures + 1 : 0;
+      timer = window.setTimeout(run, Math.min(POLL_MS * 2 ** failures, MAX_RETRY_MS));
     };
     void run();
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [poll]);
+  }, [poll, attempt]);
+  const ended = job?.status === "failed" || job?.status === "expired";
+  const title = ended
+    ? job.status === "expired"
+      ? "Esta transcrição expirou"
+      : "Não foi possível transcrever"
+    : error && !job
+      ? "Transcrição indisponível"
+      : "Transcrevendo seu arquivo";
   const cancel = async () => {
-    if (!window.confirm("Excluir arquivo e cancelar este trabalho?")) return;
+    const question = ended ? "Excluir este envio?" : "Excluir arquivo e cancelar este trabalho?";
+    if (!window.confirm(question)) return;
     try {
       await removeJob(id);
       navigate("/");
@@ -66,49 +97,68 @@ export function ProcessingPage() {
   };
   return (
     <div className="shell py-16">
-      <div className="mx-auto max-w-2xl rounded-2xl border border-line bg-white p-6 shadow-lift sm:p-10">
-        <div className="mb-9 flex items-start gap-4">
-          <div className="rounded-xl bg-blue-50 p-3 text-cobalt">
-            <FileAudio2 aria-hidden="true" />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-extrabold">Transcrevendo seu arquivo</h1>
-            <p className="mt-1 truncate text-sm text-slate-500">{job?.original_filename ?? "Carregando…"}</p>
-          </div>
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-8">
+          <h1 className="text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h1>
+          <p className="mt-2 truncate text-slate-600">
+            {job?.original_filename ?? (error ? "" : "Carregando…")}
+          </p>
         </div>
-        {job ? (
+        {job && ended ? (
+          <p role="alert" className="rounded-lg bg-red-50 p-4 text-sm text-red-700">
+            {job.error_message ??
+              (job.status === "expired"
+                ? "O prazo de acesso terminou. Envie o arquivo novamente."
+                : "O processamento falhou.")}
+          </p>
+        ) : null}
+        {job && !ended ? (
           <>
             <StatusProgress
               status={job.status}
               progress={job.progress}
               processedSeconds={job.processed_seconds ?? null}
               duration={job.duration ?? null}
+              waveform={waveform}
             />
-            {timeLeft && <p className="mb-2 text-sm text-slate-500">Estimado: {timeLeft}</p>}
-            {job.status === "failed" ? (
-              <p role="alert" className="mt-6 rounded-lg bg-red-50 p-4 text-sm text-red-700">
-                {job.error_message ?? "O processamento falhou."}
-              </p>
+            {timeLeft && !reconnecting ? (
+              <p className="mt-2 text-sm text-slate-500">Estimado: {timeLeft}</p>
             ) : null}
-            <p className="mt-6 text-sm leading-6 text-slate-500">
-              Você pode manter esta página aberta. O status atualiza automaticamente. Arquivos longos exigem
-              mais tempo em CPU.
+            <p className="mt-6 text-sm leading-6 text-slate-600">
+              Deixe esta aba aberta: o texto aparece aqui quando ficar pronto. Arquivos longos demoram mais.
             </p>
           </>
         ) : null}
+        {reconnecting ? (
+          <div
+            role="status"
+            className="mt-6 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-amber-50 p-4 text-sm text-amber-900"
+          >
+            <p>Sem conexão com o servidor. Tentando de novo automaticamente.</p>
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => setAttempt((value) => value + 1)}
+            >
+              Tentar agora
+            </button>
+          </div>
+        ) : null}
         {error ? (
-          <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">
+          <p role="alert" className="mt-6 rounded-lg bg-red-50 p-4 text-red-700">
             {error}
           </p>
         ) : null}
         <div className="mt-8 flex flex-wrap gap-3">
-          <button className="secondary-button text-red-700" onClick={cancel}>
-            <Trash2 size={17} /> Cancelar e excluir
-          </button>
-          {job?.status === "failed" ? (
+          {ended || (error && !job) ? (
             <Link className="primary-button" to="/">
-              Tentar outro arquivo
+              Escolher outro arquivo
             </Link>
+          ) : null}
+          {job || !error ? (
+            <button className="secondary-button text-red-700" onClick={cancel}>
+              <Trash2 size={17} aria-hidden="true" /> {ended ? "Excluir envio" : "Cancelar e excluir"}
+            </button>
           ) : null}
         </div>
       </div>

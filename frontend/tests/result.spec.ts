@@ -90,7 +90,7 @@ test("player aparece após o upload e o timestamp leva ao trecho", async ({ page
   await expect(page).toHaveURL(new RegExp(`/resultado/${jobId}$`));
 
   const audio = page.locator("audio");
-  await expect(audio).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tocar", exact: true })).toBeVisible();
   await expect
     .poll(() => audio.evaluate((element: HTMLAudioElement) => element.readyState))
     .toBeGreaterThan(0);
@@ -120,7 +120,9 @@ test("copiar link de acesso gera a URL com o token", async ({ page, context, bro
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await mockJob(page);
   await page.goto(`/resultado/${jobId}#t=token-123`);
+  await page.getByRole("button", { name: "Mais ações" }).click();
   await page.getByRole("button", { name: "Copiar link de acesso" }).click();
+  await expect(page.getByRole("button", { name: "Link copiado" })).toBeVisible();
   const copied = await page.evaluate(() => navigator.clipboard.readText());
   expect(copied).toBe(`${new URL(page.url()).origin}/resultado/${jobId}#t=token-123`);
   await expect(page.getByText(/Quem tiver este link pode ver e excluir/)).toBeVisible();

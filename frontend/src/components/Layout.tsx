@@ -130,7 +130,7 @@ export function Layout() {
           </nav>
           <button
             ref={menuButtonRef}
-            className="sm:hidden inline-flex items-center justify-center rounded-lg border border-line bg-white px-3 text-slate-600 hover:bg-blue-50"
+            className="sm:hidden inline-flex h-11 w-11 items-center justify-center rounded-lg border border-line bg-white text-slate-600 hover:bg-blue-50"
             aria-label={menuOpen ? "Fechar menu" : "Abrir menu"}
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
