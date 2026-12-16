@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CheckCircle2, Download, FileUp, LockKeyhole, Sparkles, Waves } from "lucide-react";
 import { AdSlot } from "../components/AdSlot";
@@ -49,6 +49,7 @@ export function HomePage() {
   const [error, setError] = useState<string | null>(null);
   const [pageDragging, setPageDragging] = useState(false);
   const [droppedFile, setDroppedFile] = useState<File | null>(null);
+  const clearError = useCallback(() => setError(null), []);
   const submit = async (file: File, language: string, original: File) => {
     setUploading(true);
     setError(null);
@@ -108,6 +109,7 @@ export function HomePage() {
               uploadProgress={progress}
               error={error}
               droppedFile={droppedFile}
+              onFileChange={clearError}
             />
           </div>
         </section>

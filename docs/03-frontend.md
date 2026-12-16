@@ -135,11 +135,11 @@ Se o usuário perde o token, `authorized` falha antes da rede. Não há recupera
 
 ## Processamento, polling e resultado
 
-`ProcessingPage` consulta imediatamente e agenda a próxima execução dois segundos após a anterior. `completed` redireciona; `failed`, `expired` e qualquer erro de rede encerram o polling. O timer é cancelado no unmount.
+`ProcessingPage` consulta imediatamente e agenda a próxima execução dois segundos após a anterior. `completed` redireciona; `failed`, `expired` e erros definitivos (como 404) encerram o polling; falhas transitórias só aumentam o intervalo. O timer é cancelado no unmount.
 
-`ResultPage` carrega uma vez. Se `result.ai_status === "processing"`, agenda novo `load` em dois segundos. A aba inicial usa segmentos com timestamps; a revisada usa texto corrido. Cópia usa o texto da aba ativa. Original oferece TXT/SRT/VTT/JSON; revisão oferece TXT/JSON e acrescenta `-revisada` ao nome.
+`ResultPage` carrega uma vez. Se `result.ai_status === "processing"`, agenda novo `load` em dois segundos. Aberta antes da conclusão, redireciona para `/processando/:id`. O player (`PlayerBar`) e as ações (`ResultActions`) ficam fixos durante a rolagem: no topo em telas largas (o player) e no rodapé em telas estreitas (ambos). As barras do player representam a densidade de fala calculada dos segmentos, não a onda do áudio. `AiPanel` mostra resumo, decisões, tarefas e tópicos ao lado do texto. A aba inicial usa segmentos com timestamps; a revisada usa texto corrido. Cópia usa o texto da aba ativa. Original oferece TXT/SRT/VTT/JSON; revisão oferece TXT/JSON e acrescenta `-revisada` ao nome.
 
-O botão de IA solicita sempre `review`, `summary`, `topics`, `tasks`, `decisions` e `title`. O resumo e as três listas só aparecem quando `summary` é truthy; título revisado substitui visualmente o filename no cabeçalho, mas o original continua persistido.
+O botão de IA solicita sempre `review`, `summary`, `topics`, `tasks`, `decisions` e `title`. O resumo e as três listas aparecem quando há resumo ou alguma lista; título revisado substitui visualmente o filename no cabeçalho, mas o original continua persistido.
 
 ## Estados locais e tratamento de erro
 
@@ -150,7 +150,7 @@ O botão de IA solicita sempre `review`, `summary`, `topics`, `tasks`, `decision
 | `ProcessingPage` | `job`, `error` | polling, status `failed`, delete |
 | `ResultPage` | `job`, `error`, `timestamps`, `tab`, `copied`, `enhancing` | carga e enhancement |
 
-Lacunas observadas: erros de `copy`, `downloadJob` e `ResultPage.remove` não são capturados; um erro transitório interrompe o polling de processamento; e há uma corrida após `enhanceJob`: o primeiro `load` pode ocorrer antes de o worker persistir `ai_status="processing"`, impedindo novos polls automáticos. Esses pontos são riscos, não comportamentos desejados.
+Erros de cópia, download e exclusão aparecem na tela de resultado, e falhas transitórias (rede, 5xx, 429) mantêm o polling de processamento com espera crescente de até 15 segundos. Lacuna observada: há uma corrida após `enhanceJob`: o primeiro `load` pode ocorrer antes de o worker persistir `ai_status="processing"`, impedindo novos polls automáticos. Esse ponto é um risco, não um comportamento desejado.
 
 ## Acessibilidade e responsividade
 

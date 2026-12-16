@@ -19,11 +19,13 @@ interface Props {
   error: string | null;
   /** Arquivo solto fora do card (em qualquer lugar da página). */
   droppedFile?: File | null;
+  /** Arquivo trocado ou removido: o erro do envio anterior não vale mais. */
+  onFileChange?: () => void;
 }
 
 const ALLOWED_EXTENSIONS = ["mp3", "wav", "m4a", "aac", "ogg", "flac", "mp4", "mov", "avi", "mkv", "webm"];
 
-export function UploadCard({ onSubmit, uploading, uploadProgress, error, droppedFile }: Props) {
+export function UploadCard({ onSubmit, uploading, uploadProgress, error, droppedFile, onFileChange }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File | null>(null);
   const [language, setLanguage] = useState("pt");
@@ -35,17 +37,29 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
   const [saving, setSaving] = useState<{ sent: number; original: number } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const choose = async (selected?: File) => {
-    if (!selected) return;
+  const selectedRef = useRef<File | null>(null);
+
+  const select = (selected: File | null) => {
+    selectedRef.current = selected;
     setFile(selected);
     setValidationError(null);
     setDuration(null);
     setExtracting(false);
     setExtractProgress(0);
     setSaving(null);
+    onFileChange?.();
+  };
+  const choose = (selected?: File) => {
+    if (!selected) return;
+    select(selected);
     validateFile(selected);
   };
-  const onChange = (event: ChangeEvent<HTMLInputElement>) => choose(event.target.files?.[0]);
+  const onChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const selected = event.target.files?.[0];
+    // Sem limpar, escolher de novo o mesmo arquivo não dispara "change".
+    event.target.value = "";
+    choose(selected);
+  };
   const onDrop = (event: DragEvent<HTMLDivElement>) => {
     event.preventDefault();
     setDragging(false);
@@ -53,7 +67,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
   };
 
   useEffect(() => {
-    if (droppedFile) void choose(droppedFile);
+    if (droppedFile) choose(droppedFile);
   }, [droppedFile]);
 
   function validateFile(selected: File) {
@@ -80,8 +94,10 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
       URL.revokeObjectURL(media.src);
     };
     media.onloadedmetadata = () => {
-      setDuration(media.duration);
       cleanup();
+      // O arquivo pode ter sido trocado ou removido enquanto a duração era lida.
+      if (selectedRef.current !== selected) return;
+      setDuration(media.duration);
       if (media.duration > publicConfig.maxDurationMinutes * 60) {
         setValidationError(`Duração excede o limite de ${publicConfig.maxDurationMinutes} minutos.`);
       }
@@ -124,7 +140,7 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
 
   return (
     <section
-      className="relative z-10 mx-auto mt-9 max-w-4xl rounded-2xl border border-line bg-white p-4 shadow-lift sm:p-7"
+      className="relative z-10 mx-auto mt-9 max-w-4xl rounded-2xl border border-line bg-white p-4 text-left shadow-lift sm:p-7"
       aria-labelledby="upload-title"
     >
       <div
@@ -141,13 +157,17 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
       >
         <div
           aria-hidden="true"
-          className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 justify-between px-3 opacity-25 sm:px-9"
+          className="pointer-events-none absolute inset-x-0 top-1/2 hidden -translate-y-1/2 justify-between px-9 opacity-25 md:flex"
         >
-          {[18, 34, 52, 28, 66, 40, 22].map((height, index) => (
-            <span key={index} className="w-1 rounded bg-cobalt" style={{ height }} />
-          ))}
-          {[22, 48, 70, 34, 56, 38, 18].map((height, index) => (
-            <span key={index + 10} className="w-1 rounded bg-cobalt" style={{ height }} />
+          {[
+            [18, 34, 52, 28, 66, 40, 22],
+            [22, 48, 70, 34, 56, 38, 18],
+          ].map((heights, side) => (
+            <div key={side} className="flex items-center gap-4">
+              {heights.map((height, index) => (
+                <span key={index} className="w-1 rounded bg-cobalt" style={{ height }} />
+              ))}
+            </div>
           ))}
         </div>
         <div className="relative flex flex-col items-center">
@@ -190,8 +210,8 @@ export function UploadCard({ onSubmit, uploading, uploadProgress, error, dropped
           </div>
           <button
             type="button"
-            onClick={() => setFile(null)}
-            disabled={uploading}
+            onClick={() => select(null)}
+            disabled={uploading || extracting}
             className="rounded p-2 text-slate-500 hover:bg-white"
             aria-label="Remover arquivo selecionado"
           >

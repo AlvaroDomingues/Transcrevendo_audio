@@ -67,7 +67,7 @@ function highlight(text: string, query: string, firstIndex: number, current: num
       <mark
         key={position}
         data-match={matchIndex}
-        className={`rounded px-0.5 ${matchIndex === current ? "bg-amber-300 ring-2 ring-amber-400" : "bg-amber-100"}`}
+        className={`rounded-sm px-0.5 ${matchIndex === current ? "bg-ink text-white" : "bg-marker text-ink underline decoration-2 underline-offset-4"}`}
       >
         {text.slice(position, position + length)}
       </mark>,
@@ -82,10 +82,12 @@ interface Props {
   segments: Segment[] | null;
   text: string;
   media: HTMLMediaElement | null;
+  /** Controles extras na linha da busca. */
+  controls?: ReactNode;
 }
 
 /** Texto da transcrição com busca; com segmentos, mostra timestamps, cópia por trecho e sincroniza com o player. */
-export function TranscriptView({ segments, text, media }: Props) {
+export function TranscriptView({ segments, text, media, controls }: Props) {
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
   const [active, setActive] = useState(-1);
@@ -204,8 +206,9 @@ export function TranscriptView({ segments, text, media }: Props) {
             </button>
           </div>
         ) : null}
+        {controls}
       </div>
-      <div ref={containerRef} className="min-h-96 rounded-xl border border-line bg-white p-5 sm:p-7">
+      <div ref={containerRef} className="min-h-96 max-w-[72ch]">
         {segments ? (
           <div className="space-y-1">
             {segments.map((segment, index) => {
@@ -215,27 +218,37 @@ export function TranscriptView({ segments, text, media }: Props) {
                 <div
                   key={`${segment.start}-${index}`}
                   data-segment={index}
-                  className={`group relative flex gap-3 rounded-lg px-2 py-1.5 pr-10 leading-7 transition-colors ${index === active ? "bg-blue-50" : ""}`}
+                  className="group relative flex scroll-mb-44 scroll-mt-28 flex-col items-start py-1.5 pr-11 leading-7 sm:flex-row sm:gap-4"
                 >
                   {media ? (
                     <button
                       type="button"
                       onClick={() => seek(segment.start)}
-                      className="shrink-0 font-mono text-xs font-semibold leading-7 text-cobalt underline-offset-2 hover:underline"
+                      className="w-14 shrink-0 text-left text-sm font-semibold tabular-nums leading-7 text-cobalt underline-offset-2 hover:underline"
                       aria-label={`Tocar a partir de ${stamp}`}
                     >
                       {stamp}
                     </button>
                   ) : (
-                    <span className="min-w-14 shrink-0 font-mono text-xs font-semibold leading-7 text-cobalt">
+                    <span className="w-14 shrink-0 text-sm font-semibold tabular-nums leading-7 text-cobalt">
                       {stamp}
                     </span>
                   )}
-                  <p className="text-slate-700">{nodes}</p>
+                  <p className="text-slate-800">
+                    <span
+                      className={
+                        index === active
+                          ? "rounded-sm bg-marker box-decoration-clone py-0.5 text-ink"
+                          : undefined
+                      }
+                    >
+                      {nodes}
+                    </span>
+                  </p>
                   <button
                     type="button"
                     onClick={() => void copySegment(index, segment.text)}
-                    className="absolute right-1 top-1 rounded-md p-1.5 text-slate-500 opacity-0 transition hover:bg-white hover:text-cobalt focus:opacity-100 group-hover:opacity-100"
+                    className="absolute right-1 top-1 rounded-md p-1.5 text-slate-500 opacity-0 transition hover:bg-mist hover:text-cobalt focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100"
                     aria-label={`Copiar trecho de ${stamp}`}
                   >
                     {copiedIndex === index ? <Check size={16} /> : <Copy size={16} />}

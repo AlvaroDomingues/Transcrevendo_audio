@@ -1,16 +1,53 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, Clock3, Copy, Download, Link2, LoaderCircle, Sparkles, Trash2 } from "lucide-react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { AiPanel } from "../components/AiPanel";
+import { PlayerBar } from "../components/PlayerBar";
+import { Format, ResultActions } from "../components/ResultActions";
 import { TranscriptView } from "../components/TranscriptView";
-import { accessLink, consumeTokenFromHash, downloadJob, enhanceJob, getJob, removeJob } from "../lib/api";
+import {
+  accessLink,
+  consumeTokenFromHash,
+  downloadJob,
+  enhanceJob,
+  getJob,
+  isRetryable,
+  removeJob,
+} from "../lib/api";
 import { forgetLocalMedia, localMediaFor } from "../lib/localMedia";
 import type { Job } from "../lib/types";
 
-const ORIGINAL_FORMATS = ["txt", "srt", "vtt", "json"] as const;
-const REVIEWED_FORMATS = ["txt", "json"] as const;
+const ORIGINAL_FORMATS: Format[] = ["txt", "srt", "vtt", "json"];
+const REVIEWED_FORMATS: Format[] = ["txt", "json"];
 
-function duration(value: number | null): string {
-  return value ? `${Math.floor(value / 60)}min ${Math.round(value % 60)}s` : "—";
+function durationLabel(value: number | null): string | null {
+  if (!value) return null;
+  const total = Math.round(value);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours) return minutes ? `${hours} h ${minutes} min` : `${hours} h`;
+  if (!minutes) return `${seconds} s`;
+  return seconds ? `${minutes} min ${seconds} s` : `${minutes} min`;
+}
+
+function languageLabel(code: string | null): string | null {
+  if (!code) return null;
+  try {
+    return new Intl.DisplayNames(["pt-BR"], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
+/** "hoje, 15:16", "amanhã, 15:16" ou a data completa. */
+function expiryLabel(iso: string): string {
+  const date = new Date(iso);
+  const time = date.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const day = new Date();
+  if (date.toDateString() === day.toDateString()) return `hoje, ${time}`;
+  day.setDate(day.getDate() + 1);
+  if (date.toDateString() === day.toDateString()) return `amanhã, ${time}`;
+  return `${date.toLocaleDateString("pt-BR")}, ${time}`;
 }
 
 export function ResultPage() {
@@ -28,13 +65,17 @@ export function ResultPage() {
   const localFile = useMemo(() => localMediaFor(id), [id]);
   const mediaUrl = useMemo(() => (localFile ? URL.createObjectURL(localFile) : null), [localFile]);
   useEffect(() => () => void (mediaUrl && URL.revokeObjectURL(mediaUrl)), [mediaUrl]);
+  const loadedRef = useRef(false);
   const load = useCallback(async () => {
     consumeTokenFromHash(id);
     try {
       const value = await getJob(id);
+      loadedRef.current = true;
       setJob(value);
       return value;
     } catch (cause) {
+      // Com a transcrição já na tela, uma queda durante a consulta da IA se resolve na próxima tentativa.
+      if (loadedRef.current && isRetryable(cause)) return null;
       setError(cause instanceof Error ? cause.message : "Falha ao carregar transcrição.");
       return null;
     }
@@ -42,6 +83,18 @@ export function ResultPage() {
   useEffect(() => {
     void load();
   }, [load]);
+  // Aberta antes da hora: quem acompanha o andamento (e mostra falhas) é a tela de processamento.
+  const status = job?.status;
+  const hasResult = Boolean(job?.result);
+  useEffect(() => {
+    if (!status || hasResult) return;
+    if (status !== "completed") {
+      navigate(`/processando/${id}`, { replace: true });
+      return;
+    }
+    const timer = window.setInterval(() => void load(), 2000);
+    return () => window.clearInterval(timer);
+  }, [status, hasResult, id, load, navigate]);
   const aiStatus = job?.result?.ai_status;
   const isAIProcessing = enhancing || aiStatus === "queued" || aiStatus === "processing";
   useEffect(() => {
@@ -67,24 +120,36 @@ export function ResultPage() {
     () => (tab === "reviewed" ? (job?.result?.reviewed_text ?? "") : (job?.result?.raw_text ?? "")),
     [job, tab],
   );
-  const copy = async () => {
-    await navigator.clipboard.writeText(shownText);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1800);
+  const attempt = async (action: () => Promise<void>, fallback: string) => {
+    setError(null);
+    try {
+      await action();
+    } catch (cause) {
+      setError(isRetryable(cause) && cause instanceof Error ? cause.message : fallback);
+    }
   };
-  const remove = async () => {
+  const copy = () =>
+    attempt(async () => {
+      await navigator.clipboard.writeText(shownText);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }, "Não foi possível copiar. Selecione o texto e copie manualmente.");
+  const remove = () => {
     if (!window.confirm("Excluir permanentemente esta transcrição?")) return;
-    await removeJob(id);
-    forgetLocalMedia(id);
-    navigate("/");
+    void attempt(async () => {
+      await removeJob(id);
+      forgetLocalMedia(id);
+      navigate("/");
+    }, "Não foi possível excluir a transcrição. Tente de novo.");
   };
-  const copyAccessLink = async () => {
-    const link = accessLink(id);
-    if (!link) return;
-    await navigator.clipboard.writeText(link);
-    setLinkCopied(true);
-    window.setTimeout(() => setLinkCopied(false), 1800);
-  };
+  const copyAccessLink = () =>
+    attempt(async () => {
+      const link = accessLink(id);
+      if (!link) return;
+      await navigator.clipboard.writeText(link);
+      setLinkCopied(true);
+      window.setTimeout(() => setLinkCopied(false), 1800);
+    }, "Não foi possível copiar o link.");
   const enhance = async () => {
     if (isAIProcessing) return;
     setUserRequestedEnhancement(true);
@@ -105,6 +170,21 @@ export function ResultPage() {
         <p role="alert" className="rounded-lg bg-red-50 p-4 text-red-700">
           {error}
         </p>
+        <div className="mt-5 flex flex-wrap gap-3">
+          <button
+            type="button"
+            className="primary-button"
+            onClick={() => {
+              setError(null);
+              void load();
+            }}
+          >
+            Tentar de novo
+          </button>
+          <Link className="secondary-button" to="/">
+            Nova transcrição
+          </Link>
+        </div>
       </div>
     );
   if (!job?.result)
@@ -115,199 +195,140 @@ export function ResultPage() {
     );
   const base = job.original_filename.replace(/\.[^.]+$/, "") || "transcricao";
   const isReviewed = tab === "reviewed";
-  const downloadVersion = isReviewed ? "reviewed" : "original";
-  const downloadFormats = isReviewed ? REVIEWED_FORMATS : ORIGINAL_FORMATS;
+  const isVideo = localFile?.type.startsWith("video/") ?? false;
+  const segments = job.result.segments;
+  const title = job.result.title || job.original_filename;
+  const expiry = expiryLabel(job.expires_at);
+  const facts = [durationLabel(job.duration), languageLabel(job.result.detected_language)]
+    .filter(Boolean)
+    .join(" em ");
+  const actions = (direction: "down" | "up") => (
+    <ResultActions
+      formats={isReviewed ? REVIEWED_FORMATS : ORIGINAL_FORMATS}
+      reviewed={isReviewed}
+      copied={copied}
+      linkCopied={linkCopied}
+      expiry={expiry}
+      direction={direction}
+      onCopy={() => void copy()}
+      onDownload={(format) =>
+        void attempt(
+          () => downloadJob(id, format, base, isReviewed ? "reviewed" : "original"),
+          "Não foi possível baixar o arquivo. Tente de novo.",
+        )
+      }
+      onCopyLink={() => void copyAccessLink()}
+      onRemove={remove}
+    />
+  );
+  const player = (bars: number) =>
+    media ? (
+      <PlayerBar media={media} segments={segments} fallbackDuration={job.duration} bars={bars} />
+    ) : null;
   return (
-    <div className="shell py-10">
-      <div className="flex flex-col justify-between gap-5 border-b border-line pb-7 md:flex-row md:items-end">
-        <div>
-          <p className="text-sm font-semibold text-mint">Transcrição concluída</p>
-          <h1 className="mt-1 break-words text-3xl font-extrabold tracking-tight">
-            {job.result.title || job.original_filename}
-          </h1>
-          <p className="mt-2 flex flex-wrap gap-4 text-sm text-slate-500">
-            <span>
-              <Clock3 className="mr-1 inline" size={15} />
-              {duration(job.duration)}
-            </span>
-            <span>Idioma: {job.result.detected_language?.toUpperCase() || "—"}</span>
-            <span>Expira {new Date(job.expires_at).toLocaleString("pt-BR")}</span>
+    <div>
+      <div className="shell flex items-end justify-between gap-8 pb-6 pt-10">
+        <div className="min-w-0">
+          <h1 className="break-words text-3xl font-extrabold tracking-tight sm:text-4xl">{title}</h1>
+          <p className="mt-2 text-sm leading-6 text-slate-600">
+            {facts ? `${facts}. ` : ""}Disponível até {expiry}.
           </p>
         </div>
-        <button onClick={remove} className="secondary-button text-red-700">
-          <Trash2 size={17} /> Excluir
-        </button>
+        <div className="hidden shrink-0 lg:block">{actions("down")}</div>
       </div>
-      {error ? (
-        <p role="alert" className="mt-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </p>
+      {mediaUrl && !isVideo ? <audio ref={setMedia} src={mediaUrl} className="hidden" /> : null}
+      {mediaUrl ? (
+        <div className="sticky top-0 z-30 hidden border-y border-line bg-mist py-3 lg:block">
+          <div className="shell">{player(160)}</div>
+        </div>
       ) : null}
-      <div className="mt-7 grid gap-7 lg:grid-cols-[1fr_280px]">
-        <section>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex rounded-lg bg-mist p-1" role="tablist">
-              <button
-                className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === "raw" ? "bg-white shadow-sm" : "text-slate-500"}`}
-                onClick={() => setTab("raw")}
-                role="tab"
-                aria-selected={tab === "raw"}
-              >
-                Original
-              </button>
-              {job.result.reviewed_text ? (
-                <button
-                  className={`rounded-md px-4 py-2 text-sm font-semibold ${tab === "reviewed" ? "bg-white shadow-sm" : "text-slate-500"}`}
-                  onClick={() => setTab("reviewed")}
-                  role="tab"
-                  aria-selected={tab === "reviewed"}
-                >
-                  Revisada por IA
-                </button>
-              ) : null}
-            </div>
-            <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
-              <input
-                type="checkbox"
-                checked={timestamps}
-                onChange={(event) => setTimestamps(event.target.checked)}
-              />{" "}
-              Mostrar timestamps
-            </label>
-          </div>
-          {tab === "reviewed" ? (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <strong>Versão processada por IA.</strong> Pode alterar nomes, números ou termos. Compare com o
-              original.
-            </div>
-          ) : null}
-          {mediaUrl ? (
-            <div className="mt-4">
-              {localFile?.type.startsWith("video/") ? (
-                <video
-                  ref={setMedia}
-                  src={mediaUrl}
-                  controls
-                  playsInline
-                  className="max-h-80 w-full rounded-xl bg-black"
-                />
-              ) : (
-                <audio ref={setMedia} src={mediaUrl} controls className="w-full" />
-              )}
-            </div>
-          ) : (
-            <p className="mt-4 text-xs text-slate-500">
-              O player só fica disponível na mesma aba em que o arquivo foi enviado.
-            </p>
-          )}
-          <div className="mt-4">
-            <TranscriptView
-              segments={tab === "raw" && timestamps ? job.result.segments : null}
-              text={shownText}
-              media={tab === "raw" ? media : null}
+      {error ? (
+        <div className="shell">
+          <p role="alert" className="mt-5 rounded-lg bg-red-50 p-4 text-sm text-red-700">
+            {error}
+          </p>
+        </div>
+      ) : null}
+      <div className="shell grid gap-8 pt-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:gap-14 lg:pt-8">
+        <aside
+          aria-label="Resumo por IA"
+          className={`lg:sticky lg:order-2 lg:self-start lg:overflow-y-auto lg:p-1 ${mediaUrl ? "lg:top-24 lg:max-h-[calc(100vh-7rem)]" : "lg:top-6 lg:max-h-[calc(100vh-3rem)]"}`}
+        >
+          <AiPanel result={job.result} processing={isAIProcessing} onEnhance={() => void enhance()} />
+        </aside>
+        <section aria-label="Transcrição" className="min-w-0">
+          {mediaUrl && isVideo ? (
+            <video
+              ref={setMedia}
+              src={mediaUrl}
+              controls
+              playsInline
+              className="mb-5 max-h-80 w-full rounded-lg bg-black"
             />
-          </div>
-        </section>
-        <aside className="space-y-4">
-          <button onClick={copy} className="primary-button w-full">
-            {copied ? <Check size={17} /> : <Copy size={17} />}
-            {copied ? "Copiado" : "Copiar texto"}
-          </button>
-          <div className="rounded-xl border border-line p-4">
-            <button onClick={copyAccessLink} className="secondary-button w-full">
-              {linkCopied ? <Check size={17} /> : <Link2 size={17} />}
-              {linkCopied ? "Link copiado" : "Copiar link de acesso"}
-            </button>
-            <p className="mt-2 text-xs leading-5 text-slate-500">
-              Quem tiver este link pode ver e excluir a transcrição até{" "}
-              {new Date(job.expires_at).toLocaleString("pt-BR")}.
-            </p>
-          </div>
-          <div className="rounded-xl border border-line p-4">
-            <h2 className="font-bold">Baixar {isReviewed ? "versão revisada" : "original"}</h2>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {downloadFormats.map((format) => (
+          ) : null}
+          {job.result.reviewed_text ? (
+            <div className="mb-4 inline-flex rounded-lg bg-mist p-1" role="tablist" aria-label="Versão">
+              {(
+                [
+                  ["raw", "Original"],
+                  ["reviewed", "Revisada por IA"],
+                ] as const
+              ).map(([value, label]) => (
                 <button
-                  key={format}
-                  onClick={() => void downloadJob(id, format, base, downloadVersion)}
-                  className="secondary-button px-3"
+                  key={value}
+                  type="button"
+                  className={`min-h-11 rounded-md px-4 text-sm font-semibold ${tab === value ? "bg-white shadow-sm" : "text-slate-600"}`}
+                  onClick={() => setTab(value)}
+                  role="tab"
+                  aria-selected={tab === value}
                 >
-                  <Download size={15} /> {format.toUpperCase()}
+                  {label}
                 </button>
               ))}
             </div>
-            {isReviewed ? (
-              <p className="mt-3 text-xs leading-5 text-slate-500">
-                SRT e VTT permanecem na versão original para preservar timestamps.
-              </p>
-            ) : null}
-          </div>
-          <div
-            className={`rounded-xl border p-4 transition-colors ${isAIProcessing ? "border-blue-200 bg-blue-50/60" : "border-line"}`}
-          >
-            <h2 className="flex items-center gap-2 font-bold">
-              <Sparkles size={17} className="text-cobalt" /> Melhorar com IA
-            </h2>
-            <p className="mt-2 text-xs leading-5 text-slate-500">
-              Gemini recebe somente texto. Original preservado.
+          ) : null}
+          {isReviewed ? (
+            <p className="mb-4 max-w-[72ch] text-sm leading-6 text-amber-900">
+              <strong>Versão processada por IA.</strong> Pode alterar nomes, números ou termos. Compare com o
+              original.
             </p>
-            {isAIProcessing ? (
-              <div
-                className="mt-3 flex items-start gap-3 rounded-lg border border-blue-200 bg-white p-3 text-cobalt"
-                role="status"
-                aria-live="polite"
-              >
-                <LoaderCircle className="mt-0.5 shrink-0 animate-spin" size={18} aria-hidden="true" />
-                <div>
-                  <p className="text-sm font-semibold">
-                    {aiStatus === "queued" ? "Na fila…" : "IA revisando a transcrição"}
-                  </p>
-                  <p className="mt-1 text-xs leading-5 text-slate-600">
-                    {aiStatus === "queued"
-                      ? "Aguardando processamento. Isso pode levar alguns instantes."
-                      : "Organizando o conteúdo. Isso pode levar alguns instantes."}
-                  </p>
-                </div>
-              </div>
-            ) : null}
-            <button
-              className="secondary-button mt-3 w-full"
-              onClick={enhance}
-              disabled={isAIProcessing}
-              aria-busy={isAIProcessing}
-            >
-              {isAIProcessing ? (
-                <>
-                  <LoaderCircle className="animate-spin" size={17} aria-hidden="true" /> Revisando
-                  transcrição…
-                </>
-              ) : (
-                "Revisar e resumir"
-              )}
-            </button>
-          </div>
-        </aside>
-      </div>
-      {job.result.summary ? (
-        <section className="mt-10 border-t border-line pt-8">
-          <h2 className="text-2xl font-extrabold">Resumo por IA</h2>
-          <p className="mt-4 max-w-4xl leading-7 text-slate-700">{job.result.summary}</p>
-          <div className="mt-7 grid gap-6 md:grid-cols-3">
-            {[
-              ["Tópicos", job.result.topics],
-              ["Decisões", job.result.decisions],
-              ["Tarefas", job.result.tasks],
-            ].map(([title, items]) => (
-              <div key={title as string}>
-                <h3 className="font-bold">{title as string}</h3>
-                <ul className="mt-3 list-disc space-y-2 pl-5 text-sm text-slate-600">
-                  {(items as string[] | null)?.map((item) => <li key={item}>{item}</li>)}
-                </ul>
-              </div>
-            ))}
-          </div>
+          ) : null}
+          {mediaUrl ? null : (
+            <p className="mb-4 text-sm text-slate-600">
+              O player só fica disponível na mesma aba em que o arquivo foi enviado.
+            </p>
+          )}
+          <TranscriptView
+            segments={!isReviewed && timestamps ? segments : null}
+            text={shownText}
+            media={isReviewed ? null : media}
+            controls={
+              isReviewed ? null : (
+                <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 accent-cobalt"
+                    checked={timestamps}
+                    onChange={(event) => setTimestamps(event.target.checked)}
+                  />
+                  Mostrar timestamps
+                </label>
+              )
+            }
+          />
         </section>
-      ) : null}
+      </div>
+      {/* Em telas estreitas, player e ações acompanham a rolagem no rodapé, ao alcance do polegar. */}
+      <div
+        role="group"
+        aria-label="Ações da transcrição"
+        className="sticky bottom-0 z-30 mt-8 border-t border-line bg-mist pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 lg:hidden"
+      >
+        <div className="shell space-y-2">
+          {player(56)}
+          {actions("up")}
+        </div>
+      </div>
     </div>
   );
 }

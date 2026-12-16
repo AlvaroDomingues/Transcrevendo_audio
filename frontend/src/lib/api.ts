@@ -2,6 +2,21 @@ import type { CreatedJob, Job } from "./types";
 
 const API_URL = import.meta.env.VITE_API_URL ?? "/api/v1";
 
+/** `retryable`: falha passageira (rede, servidor fora do ar, limite de requisições); vale tentar de novo. */
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly retryable: boolean,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+export function isRetryable(cause: unknown): boolean {
+  return cause instanceof ApiError && cause.retryable;
+}
+
 function detailFrom(body: string): string {
   try {
     return (JSON.parse(body) as { detail?: string }).detail ?? "Não foi possível concluir a operação.";
@@ -60,11 +75,19 @@ export function uploadTranscription(
 async function authorized(id: string, path = "", init: RequestInit = {}): Promise<Response> {
   const token = tokenFor(id);
   if (!token) throw new Error("Esta transcrição não está disponível nesta sessão.");
-  const response = await fetch(`${API_URL}/transcriptions/${id}${path}`, {
-    ...init,
-    headers: { "X-Transcription-Token": token, "Content-Type": "application/json", ...init.headers },
-  });
-  if (!response.ok) throw new Error(detailFrom(await response.text()));
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}/transcriptions/${id}${path}`, {
+      ...init,
+      headers: { "X-Transcription-Token": token, "Content-Type": "application/json", ...init.headers },
+    });
+  } catch {
+    throw new ApiError("Sem conexão com o servidor. Verifique sua internet e tente de novo.", true);
+  }
+  if (!response.ok) {
+    const retryable = response.status >= 500 || response.status === 429;
+    throw new ApiError(detailFrom(await response.text()), retryable);
+  }
   return response;
 }
 
