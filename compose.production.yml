@@ -80,7 +80,7 @@ services:
     networks: [internal]
 
   backend:
-    image: transcreve-backend:${APP_VERSION:-local}
+    image: ${IMAGE_REGISTRY:-ghcr.io/alvarodomingues}/transcreve-backend:${APP_VERSION:-latest}
     build: ./backend
     command:
       [
@@ -108,7 +108,7 @@ services:
     networks: [internal]
 
   worker:
-    image: transcreve-backend:${APP_VERSION:-local}
+    image: ${IMAGE_REGISTRY:-ghcr.io/alvarodomingues}/transcreve-backend:${APP_VERSION:-latest}
     command: celery -A app.workers.celery_app.celery_app worker --loglevel=info --concurrency=1
     environment: *app-environment
     volumes:
@@ -132,10 +132,11 @@ services:
     mem_limit: 4g
     pids_limit: 512
     logging: *default-logging
-    networks: [internal]
+    # "egress" dá saída à internet: baixar o modelo (Hugging Face) e chamar Gemini/Groq.
+    networks: [internal, egress]
 
   beat:
-    image: transcreve-backend:${APP_VERSION:-local}
+    image: ${IMAGE_REGISTRY:-ghcr.io/alvarodomingues}/transcreve-backend:${APP_VERSION:-latest}
     command: celery -A app.workers.celery_app.celery_app beat --loglevel=info
     environment: *app-environment
     volumes:
@@ -150,6 +151,7 @@ services:
     networks: [internal]
 
   frontend:
+    image: ${IMAGE_REGISTRY:-ghcr.io/alvarodomingues}/transcreve-frontend:${APP_VERSION:-latest}
     build:
       context: ./frontend
       args:
@@ -203,5 +205,8 @@ volumes:
 
 networks:
   edge:
+  # Sem saída para a internet: banco, Redis e API ficam só aqui.
   internal:
     internal: true
+  # Só o worker usa: chamadas externas (modelo do Whisper, Gemini, Groq).
+  egress:
